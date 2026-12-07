@@ -1,0 +1,20 @@
+services:
+  space-weather-db:
+    image: postgres:16
+    env_file:
+      - .env
+    environment:
+      POSTGRES_USER: spaceweather
+      POSTGRES_DB: spaceweather
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - space-weather-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spaceweather"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  space-weather-data:
