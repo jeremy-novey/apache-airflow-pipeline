@@ -113,24 +113,64 @@ def space_weather_ingestion():
             logger.info("%s: %s", key, value)
 
     @task
-    def test_database():
+    def load(data):
+        from pathlib import Path
+
         hook = PostgresHook(
             postgres_conn_id="space_weather_db"
         )
 
-        result = hook.get_first(
-            "SELECT current_database(), current_user;"
+        schema_path = (
+            Path(__file__).resolve().parent.parent
+            / "include"
+            / "sql"
+            / "create_observations.sql"
         )
 
-        logger.info("Database: %s", result[0])
-        logger.info("User: %s", result[1])
+        hook.run(schema_path.read_text(encoding="utf-8"))
+
+        upsert_sql = """
+            INSERT INTO space_weather_observations (
+                observed_at,
+                kp_index,
+                a_index,
+                station_count,
+                storm_level
+            )
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (observed_at)
+            DO UPDATE SET
+                kp_index = EXCLUDED.kp_index,
+                a_index = EXCLUDED.a_index,
+                station_count = EXCLUDED.station_count,
+                storm_level = EXCLUDED.storm_level,
+                updated_at = NOW();
+        """
+
+        rows = [
+            (
+                row["observed_at"] + "+00:00",
+                row["kp_index"],
+                row["a_index"],
+                row["station_count"],
+                row["storm_level"],
+            )
+            for row in data
+        ]
+
+        with hook.get_conn() as conn:
+            with conn.cursor() as cursor:
+                cursor.executemany(upsert_sql, rows)
+            conn.commit()
+
+        logger.info("Upserted %s observations", len(rows))
 
     extracted = extract()
     validated = validate(extracted)
     transformed = transform(validated)
+    loaded = load(transformed)
     summary = summarize(transformed)
-    database_test = test_database()
 
-    extracted >> validated >> transformed >> summary >> database_test
-
+    extracted >> validated >> transformed >> loaded >> summary
+    
 space_weather_ingestion()
