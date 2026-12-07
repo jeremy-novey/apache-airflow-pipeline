@@ -1,0 +1,60 @@
+
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "Space Weather Pipeline",
+  "colors": {
+    "primary": "#0284C7",
+    "light": "#38BDF8",
+    "dark": "#0369A1"
+  },
+  "navigation": {
+    "pages": [
+      {
+        "group": "Getting Started",
+        "pages": [
+          "index",
+          "quickstart"
+        ]
+      },
+      {
+        "group": "Development",
+        "pages": [
+          "development/first-dag",
+          "development/connections"
+        ]
+      }
+    ],
+    "global": {
+      "anchors": [
+        {
+          "anchor": "Astronomer",
+          "href": "https://www.astronomer.io/docs/",
+          "icon": "rocket"
+        },
+        {
+          "anchor": "Apache Airflow",
+          "href": "https://airflow.apache.org/docs/",
+          "icon": "wind"
+        },
+        {
+          "anchor": "NOAA Space Weather",
+          "href": "https://www.swpc.noaa.gov/",
+          "icon": "sun"
+        }
+      ]
+    }
+  },
+  "contextual": {
+    "options": [
+      "copy",
+      "view",
+      "chatgpt",
+      "claude",
+      "perplexity",
+      "mcp",
+      "cursor",
+      "vscode"
+    ]
+  }
+}

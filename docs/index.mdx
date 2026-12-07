@@ -1,0 +1,46 @@
+---
+title: "Space Weather Pipeline"
+description: "Orchestrating space weather data with Apache Airflow and Astro."
+---
+
+## Overview
+
+Space Weather Pipeline is a data engineering project designed
+to automate the collection, processing, and storage of space
+weather observations using Apache Airflow and Astro.
+
+The project uses publicly available data from the National
+Oceanic and Atmospheric Administration (NOAA) Space Weather
+Prediction Center (SWPC).
+
+## Project objectives
+
+- Automate data ingestion from external APIs.
+- Develop modular, maintainable Airflow DAGs.
+- Manage containerized development environments with Astro CLI.
+- Validate and transform incoming data.
+- Implement scheduling, retries, and failure handling.
+- Test and monitor pipeline execution.
+
+## Technology stack
+
+| Technology | Purpose |
+| --- | --- |
+| Apache Airflow | Workflow orchestration |
+| Astro CLI | Local development |
+| Python | Data processing |
+| Docker | Containerized execution |
+| PostgreSQL | Data storage |
+| pytest | Automated testing |
+
+## Get started
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Set up the local development environment.
+  </Card>
+  <Card title="Data source" icon="sun"
+    href="https://www.swpc.noaa.gov/">
+    Explore NOAA space weather observations.
+  </Card>
+</CardGroup>

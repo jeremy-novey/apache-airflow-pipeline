@@ -1,0 +1,127 @@
+---
+title: "Configure connections and hooks"
+description: "Manage external API connections using Astro CLI and Airflow HTTP hooks."
+---
+
+## Overview
+
+Airflow connections separate external system configuration
+from DAG implementation. Instead of hardcoding API URLs and
+credentials, tasks reference a connection ID.
+
+Astro CLI supports defining local connections in
+`airflow_settings.yaml`, allowing developers to reproduce
+an environment without manually configuring connections.
+
+## Install the HTTP provider
+
+Add the following dependency to `requirements.txt`:
+
+```text
+apache-airflow-providers-http
+```
+
+The HTTP provider supplies hooks and operators for
+interacting with HTTP-based services.
+
+## Configure the connection
+
+Add the NOAA connection to `airflow_settings.yaml`:
+
+```yaml
+airflow:
+  connections:
+    - conn_id: noaa_swpc
+      conn_type: http
+      conn_host: https://services.swpc.noaa.gov
+```
+
+Restart the local environment to install the provider
+and apply the connection configuration:
+
+```bash
+astro dev restart
+```
+
+Open the Airflow UI and navigate to **Admin > Connections**
+to verify that the `noaa_swpc` connection exists.
+
+<Note>
+  The NOAA API is publicly accessible and does not require
+  authentication.
+</Note>
+
+## Implement the HTTP hook
+
+Import `HttpHook` from the HTTP provider:
+
+```python
+from airflow.providers.http.hooks.http import HttpHook
+```
+
+Update the extraction task to reference the connection:
+
+```python
+@task
+def extract():
+    hook = HttpHook(
+        method="GET",
+        http_conn_id="noaa_swpc",
+    )
+
+    response = hook.run(
+        endpoint="products/noaa-planetary-k-index.json",
+        extra_options={"timeout": 30},
+    )
+
+    data = response.json()
+
+    logger.info("Retrieved %s observations", len(data))
+
+    return data
+```
+
+The hook retrieves the base URL from the connection
+and combines it with the specified endpoint.
+
+## Connection architecture
+
+```mermaid
+flowchart TD
+    A[airflow_settings.yaml] --> B[Astro CLI]
+    B --> C[Airflow Connection]
+    C --> D[HttpHook]
+    E[Extract Task] --> D
+    D --> F[NOAA API]
+```
+
+## Verify the implementation
+
+1. Run `astro dev parse` to check for DAG import errors.
+2. Trigger the `space_weather_ingestion` DAG.
+3. Verify that all tasks complete successfully.
+4. Inspect the task logs to confirm that observations
+   were retrieved from NOAA.
+
+<Frame caption="NOAA HTTP connection configured through Astro CLI">
+  <img src="/images/noaa-connection.png" alt="Airflow HTTP connection showing the noaa_swpc connection ID and NOAA API host." />
+</Frame>
+
+## Security considerations
+
+<Warning>
+  Do not commit passwords, API keys, or other sensitive
+  connection information to version control.
+</Warning>
+
+The `airflow_settings.yaml` file configures the local
+development environment. Production environments require
+separate connection and secrets management.
+
+## Benefits
+
+- Separation of configuration from pipeline logic.
+- Reproducible local development environments.
+- Centralized connection management.
+- Integration with Airflow's provider ecosystem.
+- Reduced environment-specific code.

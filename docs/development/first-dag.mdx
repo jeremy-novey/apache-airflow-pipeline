@@ -1,0 +1,106 @@
+---
+title: "Create and run a DAG"
+description: "Build and execute a space weather ingestion workflow using Apache Airflow and Astro CLI."
+---
+
+## Overview
+
+In this tutorial, you will create an Airflow DAG that retrieves
+planetary K-index observations from the NOAA Space Weather
+Prediction Center.
+
+The workflow consists of three tasks:
+
+- **extract**: Retrieve observations from the NOAA API.
+- **validate**: Verify the response contains observations.
+- **summarize**: Log the latest observation.
+
+```mermaid
+flowchart LR
+    extract --> validate --> summarize
+```
+
+## Prerequisites
+
+- Astro CLI
+- Docker
+- An initialized Astro project
+- A running local Airflow environment
+
+## Configure dependencies
+
+Add `requests` to your project's `requirements.txt` file.
+
+Restart your local environment to install the dependency:
+
+```bash
+astro dev restart
+```
+
+## Define task dependencies
+
+Use the Airflow TaskFlow API to instantiate tasks and pass
+data between them.
+
+```python
+extracted = extract()
+validated = validate(extracted)
+summary = summarize(validated)
+
+extracted >> validated >> summary
+```
+
+The TaskFlow API automatically establishes dependencies when
+task outputs are passed as arguments to downstream tasks.
+
+The bitshift operator (`>>`) explicitly declares the execution
+order. It does not transfer data between tasks.
+
+## Validate the DAG
+
+Check for DAG import errors:
+
+```bash
+astro dev parse
+```
+
+## Execute the DAG
+
+<Steps>
+  <Step title="Open Airflow">
+    Open the Airflow UI using the URL provided by
+    `astro dev start`.
+  </Step>
+  <Step title="Locate the DAG">
+    Select `space_weather_ingestion` from the DAG list.
+  </Step>
+  <Step title="Trigger a run">
+    Unpause the DAG if necessary and trigger a manual run.
+  </Step>
+  <Step title="Verify execution">
+    Open the Graph view and verify that all three tasks
+    complete successfully.
+    <Frame caption="Successful execution of the space weather DAG">
+  <img src="/images/dag-success.png" />
+  </Frame>
+  </Step>
+  <Step title="Inspect the results">
+    Open the logs for the `summarize` task to view the
+    observation count and latest planetary K-index reading.
+<Frame caption="Task logs showing the latest planetary K-index observation retrieved from NOAA">
+  <img src="/images/task-logs.png" alt="Airflow summarize task logs displaying the observation count, timestamp, K-index, running A-index, and station count." />
+</Frame>
+  </Step>
+</Steps>
+
+## Troubleshooting
+
+<Accordion title="DAG succeeds but the Graph view is empty">
+  A DAG can complete successfully without executing any tasks.
+
+  Verify that decorated task functions are instantiated within
+  the DAG function, rather than inside another task function.
+
+  After correcting the indentation, save the file, allow Airflow
+  to reparse the DAG, and trigger a new run.
+</Accordion>
