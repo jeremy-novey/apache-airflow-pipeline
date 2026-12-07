@@ -13,9 +13,7 @@
       {
         "group": "Getting Started",
         "pages": [
-          "index",
-          "quickstart"
-        ]
+          "index"        ]
       },
       {
         "group": "Development",
