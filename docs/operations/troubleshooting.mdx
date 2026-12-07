@@ -1,0 +1,797 @@
+---
+title: "Troubleshoot the pipeline"
+description: "Diagnose and resolve environment, DAG execution, connectivity, database, and continuous integration issues."
+---
+
+Use this guide to identify and resolve issues affecting the
+Space Weather Pipeline.
+
+Begin by identifying the affected component and reviewing
+the corresponding logs before modifying configuration or
+restarting services.
+
+## Diagnostic workflow
+
+```mermaid
+flowchart TD
+    A[Identify the symptom] --> B{Airflow accessible?}
+    B -->|No| C[Troubleshoot local environment]
+    B -->|Yes| D{DAG visible?}
+    D -->|No| E[Investigate DAG import errors]
+    D -->|Yes| F{DAG run initiated?}
+    F -->|No| G[Investigate scheduling]
+    F -->|Yes| H{Tasks successful?}
+    H -->|No| I[Inspect failed task logs]
+    H -->|Yes| J[Verify pipeline output]
+```
+
+## Diagnostic commands
+
+Run the following commands from the `airflow/` directory
+unless otherwise specified.
+
+| Command | Purpose |
+| --- | --- |
+| `astro dev ps` | Inspect local Airflow container status. |
+| `astro dev logs` | Review local Airflow service logs. |
+| `astro dev parse` | Identify DAG parsing errors. |
+| `astro dev pytest` | Execute automated tests. |
+| `astro dev restart` | Restart the local Airflow environment. |
+| `docker ps` | List running Docker containers. |
+| `docker compose version` | Verify Docker Compose availability. |
+| `astro version` | Identify the installed Astro CLI version. |
+
+## Local development environment
+
+<AccordionGroup>
+  <Accordion title="Airflow fails to start">
+    **Possible causes**
+
+    - Docker is not running.
+    - A required port is unavailable.
+    - The project image fails to build.
+    - Docker Compose configuration is invalid.
+
+    **Resolution**
+
+    Verify Docker availability:
+
+    ```bash
+    docker info
+    ```
+
+    Start the Airflow environment:
+
+    ```bash
+    astro dev start
+    ```
+
+    Review the command output for build errors, port
+    conflicts, or container startup failures.
+
+    **Verification**
+
+    Run `astro dev ps` and open the Airflow UI using
+    the URL provided by the Astro CLI.
+  </Accordion>
+
+  <Accordion title="Airflow UI is inaccessible">
+    **Possible causes**
+
+    - The local environment is stopped.
+    - The API server is not ready.
+    - The assigned port has changed.
+
+    **Resolution**
+
+    Inspect the running services:
+
+    ```bash
+    astro dev ps
+    ```
+
+    Review service logs:
+
+    ```bash
+    astro dev logs
+    ```
+
+    Use the URL reported by the Astro CLI rather than
+    assuming the environment uses a fixed port.
+
+    **Verification**
+
+    Open the Airflow UI and confirm that the DAG list
+    is accessible.
+  </Accordion>
+
+  <Accordion title="PostgreSQL container fails to start">
+    **Possible causes**
+
+    - The `.env` file is missing.
+    - Required database credentials are not configured.
+    - The host port is already in use.
+    - Docker Compose configuration is invalid.
+
+    **Resolution**
+
+    Verify that `.env` exists in the Airflow project
+    directory and defines `POSTGRES_PASSWORD`.
+
+    Review `docker-compose.override.yml` and confirm
+    that the database service references the environment
+    file:
+
+    ```yaml
+    env_file:
+      - .env
+    ```
+
+    Identify the database container:
+
+    ```bash
+    docker ps -a
+    ```
+
+    Inspect its logs:
+
+    ```bash
+    docker logs <container-name>
+    ```
+
+    **Verification**
+
+    Confirm that the database container is running
+    and its health check succeeds.
+  </Accordion>
+</AccordionGroup>
+
+## DAG loading and scheduling
+
+<AccordionGroup>
+  <Accordion title="DAG does not appear in the Airflow UI">
+    **Possible causes**
+
+    - Python syntax errors.
+    - Missing dependencies.
+    - Invalid imports.
+    - DAG definition errors.
+
+    **Resolution**
+
+    Validate DAG definitions:
+
+    ```bash
+    astro dev parse
+    ```
+
+    Execute the automated test suite:
+
+    ```bash
+    astro dev pytest
+    ```
+
+    Inspect the traceback and correct the identified
+    file and line number.
+
+    **Verification**
+
+    Confirm that DAG parsing succeeds and the DAG
+    appears in the Airflow UI.
+  </Accordion>
+
+  <Accordion title="Scheduled DAG runs do not appear">
+    **Possible causes**
+
+    - The DAG is paused.
+    - The schedule is disabled.
+    - The next scheduled execution has not arrived.
+    - An existing active run prevents another run
+      from starting.
+
+    **Resolution**
+
+    Verify the ingestion DAG configuration:
+
+    ```python
+    schedule="0 * * * *",
+    catchup=False,
+    max_active_runs=1,
+    ```
+
+    Confirm that the DAG is unpaused and inspect its
+    next scheduled execution.
+
+    The monitoring DAG uses `schedule=None` and is
+    intended for manual execution.
+
+    **Verification**
+
+    Confirm that Airflow initiates a scheduled ingestion
+    run without manual intervention.
+  </Accordion>
+
+  <Accordion title="Task remains queued">
+    **Possible causes**
+
+    - Insufficient execution resources.
+    - Unavailable task execution services.
+    - Airflow concurrency or pool limits.
+
+    **Resolution**
+
+    Inspect local service status:
+
+    ```bash
+    astro dev ps
+    ```
+
+    Review Airflow logs and check for other active
+    tasks consuming available execution resources.
+
+    Inspect applicable concurrency and pool settings.
+
+    **Verification**
+
+    Confirm that the task transitions from queued
+    to running.
+  </Accordion>
+</AccordionGroup>
+
+## NOAA connectivity
+
+<AccordionGroup>
+  <Accordion title="HTTP 404: Not Found">
+    **Symptom**
+
+    The extract task or a mapped fetch task fails
+    with an HTTP 404 response.
+
+    **Cause**
+
+    The requested endpoint does not exist or is no
+    longer available.
+
+    **Resolution**
+
+    Review the [NOAA product directory](https://services.swpc.noaa.gov/products/)
+    and verify that the requested endpoint exists.
+
+    Test the planetary K-index endpoint independently:
+
+    ```bash
+    curl -I https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json
+    ```
+
+    Update the endpoint configuration if the source
+    product has moved or been removed.
+
+    **Verification**
+
+    Trigger the affected DAG and confirm that the
+    retrieval task completes successfully.
+  </Accordion>
+
+  <Accordion title="HTTP connection times out">
+    **Possible causes**
+
+    - NOAA service availability issues.
+    - Local network connectivity problems.
+    - DNS resolution failures.
+    - Slow external service response.
+
+    **Resolution**
+
+    Verify that the NOAA endpoint is accessible
+    independently of Airflow.
+
+    Review the request timeout configuration:
+
+    ```python
+    extra_options={"timeout": 30}
+    ```
+
+    Inspect task logs to distinguish connection
+    failures from response timeouts.
+
+    The DAG is configured to retry failed tasks twice
+    with a one-minute delay between retry attempts.
+
+    **Verification**
+
+    Confirm that the retrieval task receives a
+    successful response.
+  </Accordion>
+
+  <Accordion title="Airflow HTTP connection is missing">
+    **Symptom**
+
+    The retrieval task reports that the `noaa_swpc`
+    connection cannot be found.
+
+    **Resolution**
+
+    Verify the connection definition in
+    `airflow_settings.yaml`:
+
+    ```yaml
+    airflow:
+      connections:
+        - conn_id: noaa_swpc
+          conn_type: http
+          conn_host: https://services.swpc.noaa.gov
+    ```
+
+    Restart the local environment if necessary to
+    apply the connection configuration.
+
+    **Verification**
+
+    Trigger the affected DAG and confirm that the
+    HTTP hook resolves the connection successfully.
+  </Accordion>
+</AccordionGroup>
+
+## Data validation and transformation
+
+<AccordionGroup>
+  <Accordion title="No valid observations received">
+    **Cause**
+
+    The validation function received an empty dataset
+    or a value that is not a list.
+
+    **Resolution**
+
+    Inspect the extract task logs and retrieve the
+    source response independently.
+
+    Determine whether NOAA returned an empty dataset
+    or changed the response structure.
+
+    Do not bypass validation solely to allow the
+    pipeline to continue.
+
+    **Verification**
+
+    Confirm that the source returns a nonempty list
+    and the validation task succeeds.
+  </Accordion>
+
+  <Accordion title="Missing required fields">
+    **Cause**
+
+    One or more observations do not contain all
+    required source fields.
+
+    The current implementation requires:
+
+    - `time_tag`
+    - `Kp`
+    - `a_running`
+    - `station_count`
+
+    **Resolution**
+
+    Compare the current NOAA response with the
+    validation logic in `include/space_weather.py`.
+
+    If the source schema has changed, update validation,
+    transformation, and associated tests together.
+
+    **Verification**
+
+    Run the automated test suite and verify successful
+    end-to-end pipeline execution.
+  </Accordion>
+
+  <Accordion title="Invalid K-index">
+    **Cause**
+
+    The transformation function received a K-index
+    outside the supported range of 0 through 9,
+    or a non-finite value.
+
+    **Resolution**
+
+    Inspect the source observation and determine
+    whether the value represents missing data,
+    malformed data, or a source schema change.
+
+    Review the `classify_storm()` function and its
+    associated tests.
+
+    **Verification**
+
+    Confirm that valid observations are transformed
+    successfully and invalid observations remain
+    subject to validation.
+  </Accordion>
+</AccordionGroup>
+
+## PostgreSQL connectivity and persistence
+
+<AccordionGroup>
+  <Accordion title="Database hostname cannot be resolved">
+    **Symptom**
+
+    The load task cannot resolve the
+    `space-weather-db` hostname.
+
+    **Cause**
+
+    The database container may not be attached to
+    the same Docker network as the Airflow services.
+
+    **Resolution**
+
+    Verify that `docker-compose.override.yml`
+    attaches the database service to the Airflow network:
+
+    ```yaml
+    networks:
+      - airflow
+    ```
+
+    Restart the local environment:
+
+    ```bash
+    astro dev restart
+    ```
+
+    **Verification**
+
+    Trigger the ingestion DAG and confirm that
+    the load task establishes a database connection.
+  </Accordion>
+
+  <Accordion title="Database authentication fails">
+    **Possible causes**
+
+    - Incorrect PostgreSQL credentials.
+    - Incorrect Airflow connection configuration.
+    - Credentials changed after the database volume
+      was initialized.
+
+    **Resolution**
+
+    Verify that `POSTGRES_PASSWORD` and
+    `AIRFLOW_CONN_SPACE_WEATHER_DB` in `.env`
+    contain consistent credentials.
+
+    PostgreSQL initialization variables apply when
+    the database is first initialized. Changing
+    an environment variable does not automatically
+    change the password of an existing database role.
+
+    Update the database role password if necessary.
+
+    <Warning>
+      Do not delete the PostgreSQL volume as a routine
+      troubleshooting step. Removing the volume can
+      permanently delete stored observations.
+    </Warning>
+
+    **Verification**
+
+    Confirm that the load task connects to PostgreSQL
+    and completes successfully.
+  </Accordion>
+
+  <Accordion title="Database connection uses the wrong port">
+    The PostgreSQL service exposes different ports
+    depending on the connection origin.
+
+    | Connection origin | Host | Port |
+    | --- | --- | --- |
+    | Airflow container | `space-weather-db` | `5432` |
+    | Local host | `127.0.0.1` | `5433` |
+
+    **Resolution**
+
+    Verify that the Airflow connection uses the
+    internal service hostname and container port.
+
+    **Verification**
+
+    Confirm successful database connectivity from
+    the Airflow load task.
+  </Accordion>
+
+  <Accordion title="Observation count does not increase">
+    **Symptom**
+
+    The ingestion DAG succeeds, but the number
+    of stored observations remains unchanged.
+
+    **Explanation**
+
+    This behavior is expected when successive requests
+    retrieve observations that already exist.
+
+    PostgreSQL upserts update existing records rather
+    than inserting duplicate observations.
+
+    **Verification**
+
+    Identify the database container:
+
+    ```bash
+    docker ps
+    ```
+
+    Query the stored observations:
+
+    ```bash
+    docker exec <container-name> psql -U spaceweather -d spaceweather -c "SELECT COUNT(*) FROM space_weather_observations;"
+    ```
+
+    Inspect recently updated records:
+
+    ```sql
+    SELECT observed_at, kp_index, updated_at
+    FROM space_weather_observations
+    ORDER BY updated_at DESC
+    LIMIT 10;
+    ```
+
+    An unchanged record count does not necessarily
+    indicate an ingestion failure.
+  </Accordion>
+</AccordionGroup>
+
+## Dynamic task mapping
+
+<AccordionGroup>
+  <Accordion title="One or more mapped tasks fail">
+    **Resolution**
+
+    Open the monitoring DAG in the Airflow UI and
+    inspect the individual mapped `fetch` instances.
+
+    Identify the failed dataset and review its
+    task logs.
+
+    Verify endpoint availability and response format
+    before modifying the shared task definition.
+
+    **Verification**
+
+    Confirm that all three mapped instances succeed.
+  </Accordion>
+
+  <Accordion title="Summary task does not execute">
+    **Cause**
+
+    The summary task uses the default `all_success`
+    trigger rule. A failed upstream mapped instance
+    can prevent summary execution.
+
+    **Resolution**
+
+    Identify and resolve failed mapped instances.
+
+    Retry the affected tasks or initiate a new DAG run.
+
+    **Verification**
+
+    Confirm that the summary task logs observation
+    counts for all configured datasets.
+  </Accordion>
+
+  <Accordion title="Mapped tasks display numeric indexes">
+    **Explanation**
+
+    Named map indexes are rendered after task execution.
+    Numeric indexes can appear before the descriptive
+    names are available.
+
+    **Resolution**
+
+    Wait for task execution and verify the
+    `map_index_template` configuration:
+
+    ```python
+    map_index_template="{{ task.op_kwargs['endpoint']['name'] }}"
+    ```
+
+    **Verification**
+
+    Confirm that completed mapped instances display
+    the corresponding dataset names.
+  </Accordion>
+</AccordionGroup>
+
+## Automated testing and continuous integration
+
+<AccordionGroup>
+  <Accordion title="Unit tests pass but DAG validation fails">
+    **Cause**
+
+    Unit tests and DAG import tests verify different
+    aspects of the project.
+
+    Processing functions can behave correctly even
+    when a DAG contains a syntax or import error.
+
+    **Resolution**
+
+    Run:
+
+    ```bash
+    astro dev parse
+    ```
+
+    Review the traceback and correct the affected
+    DAG definition.
+
+    **Verification**
+
+    Run `astro dev pytest` and confirm that both
+    processing tests and DAG tests pass.
+  </Accordion>
+
+  <Accordion title="GitHub Actions workflow does not execute">
+    **Possible causes**
+
+    - The workflow file is outside `.github/workflows/`.
+    - The commit does not match the configured path filters.
+    - The target branch does not match the workflow trigger.
+    - GitHub Actions is disabled.
+
+    **Resolution**
+
+    Review `.github/workflows/tests.yml` and verify
+    the branch and path filters.
+
+    Documentation-only commits intentionally do not
+    trigger the Airflow test workflow.
+
+    Initiate a manual workflow run from the GitHub
+    Actions interface if necessary.
+
+    **Verification**
+
+    Confirm that a new Airflow Tests workflow run
+    appears in GitHub Actions.
+  </Accordion>
+
+  <Accordion title="Tests pass locally but fail in GitHub Actions">
+    **Possible causes**
+
+    - Different runtime or dependency versions.
+    - Missing environment configuration.
+    - Docker image build failures.
+    - Platform-specific behavior.
+
+    **Resolution**
+
+    Inspect the first failed workflow step.
+
+    Compare the Astro CLI version, Astro Runtime
+    version, dependency configuration, and environment
+    requirements with the local environment.
+
+    Do not commit local credentials to resolve
+    missing CI configuration.
+
+    **Verification**
+
+    Rerun the workflow and confirm that DAG validation
+    and automated testing succeed.
+  </Accordion>
+</AccordionGroup>
+
+## Documentation publishing
+
+<AccordionGroup>
+  <Accordion title="Mintlify reports that docs.json was not found">
+    **Cause**
+
+    Mintlify is searching for its configuration file
+    in the wrong repository directory.
+
+    **Resolution**
+
+    In the Mintlify dashboard, verify the Git
+    repository configuration:
+
+    | Setting | Value |
+    | --- | --- |
+    | Repository | `jeremy-novey/apache-airflow-pipeline` |
+    | Branch | `main` |
+    | docs.json is in a subdirectory | Enabled |
+    | Subdirectory | `docs` |
+
+    The configuration file is located at
+    `docs/docs.json`, relative to the repository root.
+
+    **Verification**
+
+    Retry the documentation deployment and confirm
+    that the update succeeds.
+  </Accordion>
+
+  <Accordion title="Documentation images do not render">
+    **Possible causes**
+
+    - Incorrect image paths.
+    - Filename capitalization differences.
+    - Images have not been committed.
+    - Images are outside the documentation directory.
+
+    **Resolution**
+
+    Verify that the image exists in `docs/images/`
+    and that the MDX reference uses the correct path.
+
+    ```mdx
+    <Frame>
+      <img
+        src="/images/etl-dag.png"
+        alt="Successful ingestion DAG execution"
+      />
+    </Frame>
+    ```
+
+    **Verification**
+
+    Confirm that the image renders in both the local
+    preview and published documentation.
+  </Accordion>
+</AccordionGroup>
+
+## Collect diagnostic information
+
+Before reporting an unresolved issue, collect the
+following information:
+
+<Check>Astro CLI version</Check>
+<Check>Astro Runtime version</Check>
+<Check>Operating system and Docker version</Check>
+<Check>Affected DAG and task identifiers</Check>
+<Check>DAG run identifier</Check>
+<Check>Relevant error messages and stack traces</Check>
+<Check>Recent code or configuration changes</Check>
+<Check>Results of DAG parsing and automated tests</Check>
+<Check>Steps required to reproduce the issue</Check>
+
+<Warning>
+  Remove credentials, authentication tokens, connection
+  strings containing passwords, and other sensitive
+  information before sharing diagnostic logs.
+</Warning>
+
+## Related documentation
+
+<CardGroup cols={2}>
+  <Card
+    title="Architecture and design decisions"
+    icon="sitemap"
+    href="/architecture/design"
+  >
+    Understand component responsibilities and
+    failure-handling behavior.
+  </Card>
+  <Card
+    title="Configure connections"
+    icon="plug"
+    href="/development/connections"
+  >
+    Review external service configuration.
+  </Card>
+  <Card
+    title="Test your pipeline"
+    icon="flask"
+    href="/development/testing"
+  >
+    Identify processing and DAG import errors.
+  </Card>
+  <Card
+    title="Continuous integration"
+    icon="code-branch"
+    href="/development/continuous-integration"
+  >
+    Investigate automated workflow failures.
+  </Card>
+</CardGroup>
