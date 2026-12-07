@@ -9,6 +9,12 @@ from airflow.providers.postgres.hooks.postgres import PostgresHook
 
 from airflow.sdk import get_current_context
 
+from include.space_weather import (
+    validate_observations,
+    transform_observations,
+)
+
+
 logger = logging.getLogger(__name__)
 
 
@@ -60,61 +66,14 @@ def space_weather_ingestion():
 
     @task
     def validate(data):
-        if not isinstance(data, list) or not data:
-            raise ValueError("No valid observations received")
+        validated = validate_observations(data)
+        logger.info("Validated %s observations", len(validated))
+        return validated
 
-        required_fields = {
-            "time_tag",
-            "Kp",
-            "a_running",
-            "station_count",
-        }
-
-        for observation in data:
-            if not isinstance(observation, dict):
-                raise ValueError("Invalid observation format")
-
-            if not required_fields.issubset(observation):
-                raise ValueError("Missing required fields")
-
-        logger.info("Validated %s observations", len(data))
-
-        return data
     @task
     def transform(data):
-        transformed = []
-
-        for row in data:
-            kp = float(row["Kp"])
-
-            if not 0 <= kp <= 9:
-                raise ValueError(f"Invalid K-index: {kp}")
-
-            if kp >= 9:
-                storm_level = "G5 - Extreme"
-            elif kp >= 8:
-                storm_level = "G4 - Severe"
-            elif kp >= 7:
-                storm_level = "G3 - Strong"
-            elif kp >= 6:
-                storm_level = "G2 - Moderate"
-            elif kp >= 5:
-                storm_level = "G1 - Minor"
-            else:
-                storm_level = "No storm"
-
-            transformed.append({
-                "observed_at": row["time_tag"],
-                "kp_index": kp,
-                "a_index": int(row["a_running"]),
-                "station_count": int(row["station_count"]),
-                "storm_level": storm_level,
-            })
-
-        logger.info(
-            "Transformed %s observations", len(transformed)
-        )
-
+        transformed = transform_observations(data)
+        logger.info("Transformed %s observations", len(transformed))
         return transformed
     
     @task
