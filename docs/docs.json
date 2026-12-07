@@ -21,7 +21,8 @@
         "group": "Development",
         "pages": [
           "development/first-dag",
-          "development/connections"
+          "development/connections",
+          "development/etl-pipeline"
         ]
       }
     ],

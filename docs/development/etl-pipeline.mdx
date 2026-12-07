@@ -1,0 +1,259 @@
+---
+title: "Build an ETL pipeline"
+description: "Transform NOAA space weather observations and load them into PostgreSQL using an idempotent Airflow pipeline."
+---
+
+## Overview
+
+Extend the space weather ingestion DAG into an extract, transform, and load (ETL) pipeline that stores planetary K-index observations in a dedicated PostgreSQL database.
+
+In this tutorial, you will learn how to:
+
+- Normalize data retrieved from an external API.
+- Classify geomagnetic storm activity.
+- Extend an Astro environment with a PostgreSQL service.
+- Connect to PostgreSQL using an Airflow hook.
+- Implement idempotent data loading using SQL upserts.
+
+## Architecture
+
+The pipeline consists of five tasks.
+
+```mermaid
+flowchart LR
+    A[Extract] --> B[Validate]
+    B --> C[Transform]
+    C --> D[Load]
+    D --> E[Summarize]
+    D --> F[(PostgreSQL)]
+```
+
+The application database is separate from the Airflow metadata database. A persistent Docker volume preserves observations across container restarts.
+
+## Transform observations
+
+The transformation task converts NOAA response fields into a consistent data model.
+
+| Source field | Target field | Data type |
+|---|---|---|
+| `time_tag` | `observed_at` | Timestamp |
+| `Kp` | `kp_index` | Float |
+| `a_running` | `a_index` | Integer |
+| `station_count` | `station_count` | Integer |
+| N/A | `storm_level` | String |
+
+The task also derives a geomagnetic storm classification from the planetary K-index.
+
+## Configure PostgreSQL
+
+<Steps>
+  <Step title="Create a PostgreSQL service">
+    Create a `docker-compose.override.yml` file in the Astro project directory.
+
+    ```yaml
+    services:
+      space-weather-db:
+        image: postgres:16
+        env_file:
+          - .env
+        environment:
+          POSTGRES_USER: spaceweather
+          POSTGRES_DB: spaceweather
+        networks:
+          - airflow
+        ports:
+          - "127.0.0.1:5433:5432"
+        volumes:
+          - space-weather-data:/var/lib/postgresql/data
+        healthcheck:
+          test: ["CMD-SHELL", "pg_isready -U spaceweather"]
+          interval: 10s
+          timeout: 5s
+          retries: 5
+
+    volumes:
+      space-weather-data:
+    ```
+  </Step>
+  <Step title="Configure credentials">
+    Add the database password and Airflow connection to the `.env` file.
+
+    ```dotenv
+    POSTGRES_PASSWORD=localdevpassword
+    AIRFLOW_CONN_SPACE_WEATHER_DB=postgresql://spaceweather:localdevpassword@space-weather-db:5432/spaceweather
+    ```
+
+    <Warning>
+      These credentials are for local development only. Never commit the `.env` file to version control.
+    </Warning>
+  </Step>
+  <Step title="Install the PostgreSQL provider">
+    Add the following dependency to `requirements.txt`.
+
+    ```text
+    apache-airflow-providers-postgres
+    ```
+  </Step>
+  <Step title="Restart the environment">
+    From the Astro project directory, run:
+
+    ```bash
+    astro dev restart
+    ```
+
+    Verify that the PostgreSQL container is running.
+
+    ```bash
+    docker ps --filter "ancestor=postgres:16"
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  Airflow connects to PostgreSQL using the Docker service hostname and internal port `5432`. The published port `5433` is available to applications running on the host machine.
+</Note>
+
+## Define the database schema
+
+Create `include/sql/create_observations.sql` with the following schema.
+
+```sql
+CREATE TABLE IF NOT EXISTS space_weather_observations (
+    observed_at TIMESTAMPTZ PRIMARY KEY,
+    kp_index REAL NOT NULL CHECK (kp_index BETWEEN 0 AND 9),
+    a_index INTEGER NOT NULL,
+    station_count INTEGER NOT NULL,
+    storm_level TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+```
+
+The observation timestamp uniquely identifies each record.
+
+## Load observations
+
+The load task uses `PostgresHook` to establish a database connection.
+
+```python
+from airflow.providers.postgres.hooks.postgres import PostgresHook
+
+hook = PostgresHook(
+    postgres_conn_id="space_weather_db"
+)
+```
+
+Because successive NOAA API responses contain overlapping observations, the pipeline uses an upsert rather than a standard insert.
+
+```sql
+INSERT INTO space_weather_observations (
+    observed_at,
+    kp_index,
+    a_index,
+    station_count,
+    storm_level
+)
+VALUES (%s, %s, %s, %s, %s)
+ON CONFLICT (observed_at)
+DO UPDATE SET
+    kp_index = EXCLUDED.kp_index,
+    a_index = EXCLUDED.a_index,
+    station_count = EXCLUDED.station_count,
+    storm_level = EXCLUDED.storm_level,
+    updated_at = NOW();
+```
+
+If an observation already exists, PostgreSQL updates the record instead of inserting a duplicate.
+
+This approach makes the logical observation dataset idempotent, although the audit timestamp changes when an existing record is updated.
+
+## Verify the pipeline
+
+<Steps>
+  <Step title="Validate the DAG">
+    ```bash
+    astro dev parse
+    ```
+  </Step>
+  <Step title="Trigger the DAG">
+    Open the Airflow UI and trigger the `space_weather_ingestion` DAG.
+
+    Verify that all five tasks complete successfully.
+
+    <Frame>
+      <img src="/images/etl-dag.png" alt="Successful five-task space weather ETL pipeline in the Airflow UI" />
+    </Frame>
+  </Step>
+  <Step title="Inspect the load task logs">
+    Open the logs for the `load` task and verify that observations were upserted.
+
+    <Frame>
+      <img src="/images/load-task-logs.png" alt="Airflow task logs showing successfully upserted observations" />
+    </Frame>
+  </Step>
+  <Step title="Query PostgreSQL">
+    Retrieve the five most recent observations.
+
+    ```sql
+    SELECT *
+    FROM space_weather_observations
+    ORDER BY observed_at DESC
+    LIMIT 5;
+    ```
+
+    <Frame>
+      <img src="/images/postgres-observations.png" alt="Space weather observations retrieved from PostgreSQL" />
+    </Frame>
+  </Step>
+  <Step title="Verify idempotency">
+    Trigger the DAG again and compare the number of stored observations.
+
+    ```sql
+    SELECT COUNT(*)
+    FROM space_weather_observations;
+    ```
+
+    The record count should increase only when new observations become available.
+  </Step>
+</Steps>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="PostgreSQL exits during initialization">
+    **Error**
+
+    ```text
+    Database is uninitialized and superuser password is not specified.
+    ```
+
+    **Cause**
+
+    The PostgreSQL container did not receive a non-empty password.
+
+    **Resolution**
+
+    Configure `POSTGRES_PASSWORD` in `.env` and explicitly reference the file using `env_file` in the Docker Compose override.
+  </Accordion>
+  <Accordion title="Airflow cannot resolve the PostgreSQL hostname">
+    **Error**
+
+    ```text
+    OperationalError: failed to resolve host 'space-weather-db'
+    ```
+
+    **Cause**
+
+    The PostgreSQL service and Airflow components are attached to different Docker networks.
+
+    **Resolution**
+
+    Inspect the container network configurations using `docker inspect`. Attach the PostgreSQL service to the existing `airflow` network.
+
+    ```yaml
+    networks:
+      - airflow
+    ```
+
+    Restart the Astro environment and trigger the DAG again.
+  </Accordion>
+</AccordionGroup>
