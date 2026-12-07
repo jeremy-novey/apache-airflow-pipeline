@@ -22,7 +22,11 @@
         "pages": [
           "development/first-dag",
           "development/connections",
-          "development/etl-pipeline"
+          "development/etl-pipeline",
+          "development/scheduling",
+          "development/dynamic-task-mapping",
+          "development/testing",
+          "development/continuous-integration"
         ]
       }
     ],

@@ -1,0 +1,342 @@
+---
+title: "Configure continuous integration"
+description: "Automate Airflow DAG validation and unit testing using GitHub Actions."
+---
+
+Running tests locally helps identify defects during development. Continuous integration extends this process by automatically validating changes when code is pushed to a shared repository or submitted through a pull request.
+
+In this tutorial, configure GitHub Actions to validate the space weather pipeline using the Astro CLI.
+
+## Learning objectives
+
+- Define a GitHub Actions workflow.
+- Configure event triggers and path filters.
+- Install the Astro CLI in a CI environment.
+- Automate DAG validation and unit testing.
+- Inspect workflow execution and troubleshoot failures.
+
+## Prerequisites
+
+- A functional Astro project.
+- A passing local test suite.
+- A GitHub repository containing the Airflow project.
+- GitHub Actions enabled for the repository.
+
+## Continuous integration architecture
+
+The workflow provisions an Ubuntu runner, installs the Astro CLI, validates DAG definitions, and executes the automated test suite.
+
+```mermaid
+flowchart TD
+    A[Push or pull request] --> B[GitHub Actions]
+    B --> C[Check out repository]
+    C --> D[Install Astro CLI]
+    D --> E[Validate DAGs]
+    E --> F[Execute pytest]
+    F --> G{Tests pass?}
+    G -->|Yes| H[Successful workflow]
+    G -->|No| I[Failed workflow]
+```
+
+The workflow provides an automated quality check without requiring a persistent Airflow deployment.
+
+## Configure the workflow
+
+<Steps>
+  <Step title="Create the workflow file">
+    From the repository root, create the following directory structure:
+
+    ```text
+    .github/
+    └── workflows/
+        └── tests.yml
+    ```
+
+    GitHub automatically discovers workflow definitions stored in the `.github/workflows/` directory.
+  </Step>
+
+  <Step title="Configure workflow triggers">
+    Add the following configuration to `tests.yml`:
+
+    ```yaml
+    name: Airflow Tests
+
+    on:
+      push:
+        branches: [main]
+        paths:
+          - "airflow/**"
+          - ".github/workflows/tests.yml"
+      pull_request:
+        branches: [main]
+        paths:
+          - "airflow/**"
+          - ".github/workflows/tests.yml"
+      workflow_dispatch:
+    ```
+
+    The workflow supports three execution triggers:
+
+    | Trigger | Purpose |
+    | --- | --- |
+    | `push` | Validate changes pushed to the main branch. |
+    | `pull_request` | Validate proposed changes targeting the main branch. |
+    | `workflow_dispatch` | Allow manual workflow execution. |
+
+    Path filters restrict automatic execution to changes affecting the Airflow project or the workflow definition.
+
+    Documentation-only changes do not require Airflow tests to run.
+  </Step>
+
+  <Step title="Configure permissions">
+    Grant the workflow read-only access to repository contents:
+
+    ```yaml
+    permissions:
+      contents: read
+    ```
+
+    The workflow does not modify repository contents or deploy infrastructure, so additional repository permissions are unnecessary.
+  </Step>
+
+  <Step title="Configure the runner">
+    Define the test job:
+
+    ```yaml
+    jobs:
+      test:
+        name: Test Airflow project
+        runs-on: ubuntu-latest
+
+        defaults:
+          run:
+            working-directory: airflow
+    ```
+
+    GitHub provisions a hosted Ubuntu runner for each workflow execution.
+
+    The working directory is set to `airflow` because the repository contains both the Airflow project and the Mintlify documentation site.
+  </Step>
+
+  <Step title="Install the Astro CLI">
+    Under the test job, define the initial workflow steps:
+
+    ```yaml
+        steps:
+          - name: Check out repository
+            uses: actions/checkout@v4
+
+          - name: Install Astro CLI
+            run: curl -sSL https://install.astronomer.io | sudo bash
+
+          - name: Verify Astro CLI installation
+            run: astro version
+    ```
+
+    These steps retrieve the repository contents, install the Astro CLI, and verify that the installation succeeded.
+
+    GitHub-hosted Ubuntu runners provide Docker, which the Astro CLI uses to build and execute the project environment.
+  </Step>
+
+  <Step title="Configure automated validation">
+    Append the following steps:
+
+    ```yaml
+          - name: Validate DAGs
+            run: astro dev parse
+
+          - name: Run automated tests
+            run: astro dev pytest
+    ```
+
+    DAG parsing identifies errors in DAG definitions, while pytest verifies the data processing logic and executes the existing Astro DAG tests.
+
+    If either command returns a nonzero exit code, the workflow fails.
+  </Step>
+</Steps>
+
+## Complete workflow definition
+
+The completed `.github/workflows/tests.yml` file contains the following configuration:
+
+```yaml
+name: Airflow Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "airflow/**"
+      - ".github/workflows/tests.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "airflow/**"
+      - ".github/workflows/tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test Airflow project
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: airflow
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Astro CLI
+        run: curl -sSL https://install.astronomer.io | sudo bash
+
+      - name: Verify Astro CLI installation
+        run: astro version
+
+      - name: Validate DAGs
+        run: astro dev parse
+
+      - name: Run automated tests
+        run: astro dev pytest
+```
+
+<Note>
+  This workflow installs the current Astro CLI release and uses the latest available Ubuntu runner image. For production environments, consider pinning tool versions and action commit SHAs to improve reproducibility and supply chain security.
+</Note>
+
+## Review the repository structure
+
+The repository contains the Airflow project, documentation site, and continuous integration configuration.
+
+```text
+repository/
+├── .github/
+│   └── workflows/
+│       └── tests.yml
+├── airflow/
+│   ├── dags/
+│   ├── include/
+│   ├── tests/
+│   ├── Dockerfile
+│   ├── docker-compose.override.yml
+│   └── requirements.txt
+├── docs/
+│   ├── development/
+│   ├── images/
+│   └── docs.json
+└── .gitignore
+```
+
+Maintaining the pipeline and its documentation in a single repository allows related code and documentation changes to be reviewed together.
+
+## Execute the workflow
+
+<Steps>
+  <Step title="Commit the workflow">
+    From the repository root, run:
+
+    ```bash
+    git add .github/workflows/tests.yml
+    git commit -m "Implement continuous integration with GitHub Actions"
+    git push origin main
+    ```
+
+    Pushing the workflow definition to the main branch initiates a workflow run.
+  </Step>
+
+  <Step title="Monitor workflow execution">
+    Open the GitHub repository and select the **Actions** tab.
+
+    Select the **Airflow Tests** workflow and open the latest run.
+
+    <Frame>
+      <img
+        src="/images/github-actions-success.png"
+        alt="Successful Airflow Tests workflow in GitHub Actions"
+      />
+    </Frame>
+
+    Verify that each workflow step completes successfully.
+  </Step>
+
+  <Step title="Inspect test results">
+    Expand the **Run automated tests** step to inspect the pytest output.
+
+    <Frame>
+      <img
+        src="/images/github-actions-pytest.png"
+        alt="GitHub Actions execution logs showing successful pytest results"
+      />
+    </Frame>
+
+    Verify that all collected tests pass.
+  </Step>
+</Steps>
+
+## Run the workflow manually
+
+The `workflow_dispatch` trigger allows tests to be executed without modifying repository contents.
+
+<Steps>
+  <Step title="Select the workflow">
+    Navigate to the **Actions** tab in GitHub and select **Airflow Tests**.
+  </Step>
+
+  <Step title="Initiate execution">
+    Select **Run workflow**, choose the main branch, and confirm execution.
+  </Step>
+
+  <Step title="Review the results">
+    Open the resulting workflow run and inspect the execution logs.
+  </Step>
+</Steps>
+
+## Manage credentials
+
+The local Airflow environment uses environment variables to configure PostgreSQL credentials and connections.
+
+These credentials must not be committed to the repository.
+
+The current unit tests use fixed sample data and do not require live NOAA or PostgreSQL connections. However, local environment configuration may still be required if the CI commands load Docker Compose overrides.
+
+<Warning>
+  Never commit `.env` files containing credentials. If future integration tests require authenticated services, configure temporary test credentials or use GitHub Actions secrets as appropriate.
+</Warning>
+
+## Understand continuous integration and deployment
+
+Continuous integration and continuous deployment serve different purposes in the software development lifecycle.
+
+| Capability | Continuous integration | Continuous deployment |
+| --- | --- | --- |
+| Validate code changes | Yes | Yes |
+| Execute automated tests | Yes | Typically |
+| Detect DAG import errors | Yes | Typically |
+| Publish application changes | No | Yes |
+| Update production infrastructure | No | Can |
+| Requires deployment credentials | Not necessarily | Typically |
+
+The current workflow implements continuous integration. It validates changes but does not deploy the Airflow project to Astro.
+
+## Troubleshooting
+
+| Issue | Possible solution |
+| --- | --- |
+| Workflow does not execute | Verify the workflow location, event triggers, and path filters. |
+| Invalid workflow syntax | Review YAML indentation and GitHub Actions syntax. |
+| Astro CLI installation fails | Inspect the installation logs and verify the installation URL. |
+| Docker image build fails | Review the Dockerfile and project dependencies. |
+| Environment file not found | Check Docker Compose overrides and provide temporary test configuration if required. |
+| DAG validation fails | Inspect the parsing output for syntax or import errors. |
+| Unit tests fail | Review pytest assertions and tracebacks. |
+| Tests pass locally but fail in CI | Compare runtime versions, dependencies, and environment configuration. |
+
+## Next steps
+
+The space weather pipeline now supports automated validation through GitHub Actions.
+
+With the development and testing infrastructure in place, the next phase is to deploy the Airflow project to a managed Astro environment.

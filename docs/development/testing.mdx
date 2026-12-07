@@ -1,0 +1,411 @@
+---
+title: "Test your pipeline"
+description: "Implement automated unit tests and validate Airflow DAG integrity using pytest."
+---
+
+Automated testing helps identify defects before pipeline changes reach production. In this tutorial, refactor the space weather ingestion pipeline to separate data processing logic from Airflow orchestration and implement a reusable test suite.
+
+## Learning objectives
+
+- Separate business logic from Airflow task definitions.
+- Implement unit tests using pytest.
+- Create reusable test data using fixtures.
+- Test multiple input values using parameterization.
+- Validate DAG imports.
+- Execute automated tests using the Astro CLI.
+
+## Prerequisites
+
+- A functional space weather ingestion pipeline.
+- An initialized Astro project.
+- Familiarity with Python functions and exceptions.
+
+## Testing architecture
+
+Separating data processing logic from orchestration allows individual functions to be tested without contacting NOAA, connecting to PostgreSQL, or starting an Airflow scheduler.
+
+```mermaid
+flowchart TD
+    A[Airflow DAG] --> B[Reusable Python module]
+    C[pytest test suite] --> B
+    B --> D[Data validation]
+    B --> E[Storm classification]
+    B --> F[Data transformation]
+```
+
+The Airflow DAG remains responsible for orchestration, while the reusable Python module handles data processing.
+
+## Refactor the ingestion pipeline
+
+<Steps>
+  <Step title="Create a Python module">
+    Create an empty `include/__init__.py` file.
+
+    Create `include/space_weather.py` to contain the validation, classification, and transformation functions.
+  </Step>
+
+  <Step title="Implement data validation">
+    Add the following function to `include/space_weather.py`:
+
+    ```python
+    def validate_observations(data):
+        if not isinstance(data, list) or not data:
+            raise ValueError("No valid observations received")
+
+        required_fields = {
+            "time_tag",
+            "Kp",
+            "a_running",
+            "station_count",
+        }
+
+        for observation in data:
+            if not isinstance(observation, dict):
+                raise ValueError("Invalid observation format")
+
+            if not required_fields.issubset(observation):
+                raise ValueError("Missing required fields")
+
+        return data
+    ```
+
+    The function verifies that the dataset contains a nonempty list of observation objects with the required fields.
+  </Step>
+
+  <Step title="Implement storm classification">
+    Add a function that classifies geomagnetic activity based on the planetary K-index:
+
+    ```python
+    def classify_storm(kp):
+        if not 0 <= kp <= 9:
+            raise ValueError(f"Invalid K-index: {kp}")
+
+        if kp >= 9:
+            return "G5 - Extreme"
+        if kp >= 8:
+            return "G4 - Severe"
+        if kp >= 7:
+            return "G3 - Strong"
+        if kp >= 6:
+            return "G2 - Moderate"
+        if kp >= 5:
+            return "G1 - Minor"
+
+        return "No storm"
+    ```
+
+    Separating classification into its own function allows storm thresholds and invalid values to be tested independently.
+  </Step>
+
+  <Step title="Implement data transformation">
+    Add the transformation function:
+
+    ```python
+    def transform_observations(data):
+        transformed = []
+
+        for row in data:
+            kp = float(row["Kp"])
+
+            transformed.append({
+                "observed_at": row["time_tag"],
+                "kp_index": kp,
+                "a_index": int(row["a_running"]),
+                "station_count": int(row["station_count"]),
+                "storm_level": classify_storm(kp),
+            })
+
+        return transformed
+    ```
+
+    The function normalizes field names, converts numeric values, and assigns a storm classification.
+  </Step>
+
+  <Step title="Update the ingestion DAG">
+    In `dags/space_weather_ingestion.py`, import the reusable functions:
+
+    ```python
+    from include.space_weather import (
+        validate_observations,
+        transform_observations,
+    )
+    ```
+
+    Replace the existing validation and transformation tasks:
+
+    ```python
+    @task
+    def validate(data):
+        validated = validate_observations(data)
+        logger.info("Validated %s observations", len(validated))
+        return validated
+
+    @task
+    def transform(data):
+        transformed = transform_observations(data)
+        logger.info("Transformed %s observations", len(transformed))
+        return transformed
+    ```
+
+    Leave the remaining tasks and dependencies unchanged.
+
+    <Note>
+      Refactoring changes the internal organization of the code without intentionally changing its external behavior.
+    </Note>
+  </Step>
+</Steps>
+
+## Implement unit tests
+
+Create `tests/test_space_weather.py`.
+
+<Steps>
+  <Step title="Import the testing dependencies">
+    ```python
+    import pytest
+
+    from include.space_weather import (
+        validate_observations,
+        transform_observations,
+        classify_storm,
+    )
+    ```
+  </Step>
+
+  <Step title="Create a fixture">
+    Define reusable sample observation data:
+
+    ```python
+    @pytest.fixture
+    def sample_observations():
+        return [
+            {
+                "time_tag": "2026-12-07T09:00:00",
+                "Kp": 1.67,
+                "a_running": 6,
+                "station_count": 8,
+            }
+        ]
+    ```
+
+    A fixture provides reusable test data to any test function that requests it as an argument.
+
+    Using fixed sample data makes the tests independent of changing NOAA observations.
+  </Step>
+
+  <Step title="Test data validation">
+    Verify that valid observations are accepted and malformed datasets are rejected:
+
+    ```python
+    def test_validate_observations(sample_observations):
+        assert validate_observations(
+            sample_observations
+        ) == sample_observations
+
+
+    @pytest.mark.parametrize(
+        "data", [[], None, {}, "invalid"]
+    )
+    def test_validate_invalid_data(data):
+        with pytest.raises(ValueError):
+            validate_observations(data)
+
+
+    def test_validate_missing_fields():
+        with pytest.raises(ValueError):
+            validate_observations([{"Kp": 5}])
+
+
+    def test_validate_invalid_observation():
+        with pytest.raises(ValueError):
+            validate_observations(["invalid"])
+    ```
+
+    The `pytest.raises()` context manager verifies that invalid input raises the expected exception.
+  </Step>
+
+  <Step title="Test storm classification">
+    Use parameterization to verify multiple classification thresholds:
+
+    ```python
+    @pytest.mark.parametrize(
+        "kp, expected",
+        [
+            (0, "No storm"),
+            (4.99, "No storm"),
+            (5, "G1 - Minor"),
+            (6, "G2 - Moderate"),
+            (7, "G3 - Strong"),
+            (8, "G4 - Severe"),
+            (9, "G5 - Extreme"),
+        ],
+    )
+    def test_classify_storm(kp, expected):
+        assert classify_storm(kp) == expected
+    ```
+
+    Verify that invalid K-index values are rejected:
+
+    ```python
+    @pytest.mark.parametrize(
+        "kp", [-1, 10, float("nan")]
+    )
+    def test_classify_invalid_kp(kp):
+        with pytest.raises(ValueError):
+            classify_storm(kp)
+    ```
+
+    Parameterization generates a separate test case for each supplied input, reducing repetitive test code.
+  </Step>
+
+  <Step title="Test data transformation">
+    Verify the structure and values of transformed observations:
+
+    ```python
+    def test_transform_observations(sample_observations):
+        result = transform_observations(sample_observations)
+
+        assert result == [
+            {
+                "observed_at": "2026-12-07T09:00:00",
+                "kp_index": 1.67,
+                "a_index": 6,
+                "station_count": 8,
+                "storm_level": "No storm",
+            }
+        ]
+    ```
+
+    Verify that numeric strings are converted to the expected data types:
+
+    ```python
+    def test_transform_data_types():
+        result = transform_observations([
+            {
+                "time_tag": "2026-12-07T09:00:00",
+                "Kp": "5.33",
+                "a_running": "48",
+                "station_count": "8",
+            }
+        ])
+
+        assert isinstance(result[0]["kp_index"], float)
+        assert isinstance(result[0]["a_index"], int)
+        assert isinstance(result[0]["station_count"], int)
+    ```
+  </Step>
+</Steps>
+
+## Review the project structure
+
+The Airflow project now includes reusable processing logic and automated tests.
+
+```text
+airflow/
+├── dags/
+│   ├── space_weather_ingestion.py
+│   └── space_weather_monitoring.py
+├── include/
+│   ├── __init__.py
+│   ├── space_weather.py
+│   └── sql/
+│       └── create_observations.sql
+├── tests/
+│   ├── dags/
+│   │   └── test_dag_example.py
+│   └── test_space_weather.py
+├── Dockerfile
+└── requirements.txt
+```
+
+## Execute the test suite
+
+From the Airflow project directory, run:
+
+```bash
+astro dev pytest
+```
+
+The Astro CLI executes the test suite in a container based on the project's Astro Runtime image.
+
+<Frame>
+  <img
+    src="/images/pytest-results.png"
+    alt="Successful pytest execution showing 23 passing tests"
+  />
+</Frame>
+
+The project contains 23 test cases, including the custom unit tests and the existing Astro DAG tests.
+
+| Test category | Test cases |
+| --- | ---: |
+| Data validation | 7 |
+| Storm classification | 10 |
+| Data transformation | 2 |
+| Existing Astro DAG tests | 4 |
+| **Total** | **23** |
+
+The number of collected tests can change as DAGs and test cases are added to the project.
+
+## Validate DAG integrity
+
+The Astro project includes tests that check DAG files for import errors.
+
+These tests can identify problems such as:
+
+- Python syntax errors.
+- Missing dependencies.
+- Invalid imports.
+- Errors encountered while loading DAG definitions.
+
+To perform a separate DAG parsing check, run:
+
+```bash
+astro dev parse
+```
+
+<Note>
+  During development, the automated test suite detected an accidental terminal command pasted into the monitoring DAG. All 19 custom unit tests passed, but the DAG import test failed. Correcting the syntax error resolved the failure.
+</Note>
+
+## Verify end-to-end execution
+
+Unit tests verify individual functions but do not establish that the complete pipeline works with external services.
+
+Trigger `space_weather_ingestion` from the Airflow UI and verify that:
+
+- The extract task retrieves observations from NOAA.
+- The validate task accepts the retrieved dataset.
+- The transform task produces normalized observations.
+- The load task upserts observations into PostgreSQL.
+- The summarize task logs the latest observation.
+
+## Compare testing approaches
+
+| Testing approach | Purpose | External services required |
+| --- | --- | --- |
+| Unit testing | Verify individual processing functions | No |
+| DAG import testing | Detect DAG loading errors | No |
+| DAG parsing | Validate DAG definitions | No |
+| End-to-end testing | Verify complete pipeline execution | Yes |
+
+<Tip>
+  Keep unit tests independent of external services whenever possible. Fixed test data improves reproducibility and allows tests to run in continuous integration environments.
+</Tip>
+
+## Troubleshooting
+
+| Issue | Possible solution |
+| --- | --- |
+| `ModuleNotFoundError` | Verify module paths and package structure. |
+| `AssertionError` | Compare the actual result with the expected result. |
+| Expected exception was not raised | Review input validation logic. |
+| DAG import test fails | Inspect the traceback for syntax or import errors. |
+| Tests are not discovered | Verify that test files and functions use the `test_` prefix. |
+| Unit tests pass but pipeline fails | Inspect task logs and verify external connections. |
+
+## Next steps
+
+The ingestion pipeline now has automated tests that verify its core data processing logic.
+
+Continue to [Configure continuous integration](/development/continuous-integration) to execute these tests automatically using GitHub Actions.

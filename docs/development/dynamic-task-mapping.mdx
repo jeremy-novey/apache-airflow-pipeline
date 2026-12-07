@@ -1,0 +1,305 @@
+---
+title: "Implement dynamic task mapping"
+description: "Retrieve multiple NOAA datasets in parallel using Airflow dynamic task mapping."
+---
+
+The space weather ingestion pipeline retrieves a single NOAA dataset. To expand monitoring capabilities without creating a separate task definition for each dataset, implement dynamic task mapping.
+
+Dynamic task mapping allows Airflow to determine the number of task instances at runtime based on the output of an upstream task.
+
+## Learning objectives
+
+- Define a collection of data sources.
+- Dynamically generate task instances using `expand()`.
+- Assign descriptive names to mapped task instances.
+- Aggregate results from multiple mapped tasks.
+- Monitor individual task instances in the Airflow UI.
+
+## Prerequisites
+
+- A running local Airflow environment.
+- A configured `noaa_swpc` HTTP connection.
+- Familiarity with the Airflow TaskFlow API.
+
+## Pipeline architecture
+
+The monitoring DAG discovers available data sources from a configured list, retrieves each dataset independently, and summarizes the results.
+
+```mermaid
+flowchart TD
+    A[discover_endpoints] --> B[fetch: planetary_k_index]
+    A --> C[fetch: planetary_k_index_forecast]
+    A --> D[fetch: kyoto_dst]
+    B --> E[summarize]
+    C --> E
+    D --> E
+```
+
+Unlike the ingestion DAG, the monitoring DAG does not persist observations to PostgreSQL. Its purpose is to demonstrate runtime task expansion and result aggregation.
+
+## Implement the monitoring DAG
+
+<Steps>
+  <Step title="Create the DAG">
+    Create `dags/space_weather_monitoring.py` and import the required modules:
+
+    ```python
+    from datetime import datetime, timedelta, timezone
+    import logging
+
+    from airflow.sdk import dag, task
+    from airflow.providers.http.hooks.http import HttpHook
+
+    logger = logging.getLogger(__name__)
+    ```
+  </Step>
+
+  <Step title="Define the data sources">
+    Define a collection of NOAA endpoints:
+
+    ```python
+    ENDPOINTS = [
+        {
+            "name": "planetary_k_index",
+            "path": "products/noaa-planetary-k-index.json",
+        },
+        {
+            "name": "planetary_k_index_forecast",
+            "path": "products/noaa-planetary-k-index-forecast.json",
+        },
+        {
+            "name": "kyoto_dst",
+            "path": "products/kyoto-dst.json",
+        },
+    ]
+    ```
+
+    | Dataset | Description |
+    | --- | --- |
+    | Planetary K-index | Observed geomagnetic activity. |
+    | Planetary K-index forecast | Predicted geomagnetic activity. |
+    | Kyoto Dst index | Disturbances in Earth's magnetic field associated with geomagnetic storms. |
+
+    <Tip>
+      NOAA periodically changes its available data products. Review the [NOAA product directory](https://services.swpc.noaa.gov/products/) when adding or updating endpoints.
+    </Tip>
+  </Step>
+
+  <Step title="Configure the DAG">
+    Define the monitoring DAG:
+
+    ```python
+    @dag(
+        dag_id="space_weather_monitoring",
+        description="Monitor multiple NOAA space weather datasets",
+        start_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        schedule=None,
+        catchup=False,
+        default_args={
+            "retries": 2,
+            "retry_delay": timedelta(minutes=1),
+        },
+        tags=["space-weather", "noaa", "dynamic-mapping"],
+    )
+    def space_weather_monitoring():
+    ```
+
+    Setting `schedule=None` allows the DAG to be triggered manually.
+  </Step>
+
+  <Step title="Discover endpoints">
+    Inside the DAG function, define the discovery task:
+
+    ```python
+    @task
+    def discover_endpoints():
+        return ENDPOINTS
+    ```
+
+    The task returns a list of dictionaries that Airflow uses to determine the number of mapped task instances.
+
+    Although this example uses a predefined list, the same pattern can retrieve endpoint configurations from a database, API, or configuration file.
+  </Step>
+
+  <Step title="Define the mapped task">
+    Define a task that retrieves an individual dataset:
+
+    ```python
+    @task(
+        map_index_template="{{ task.op_kwargs['endpoint']['name'] }}"
+    )
+    def fetch(endpoint):
+        hook = HttpHook(
+            method="GET",
+            http_conn_id="noaa_swpc",
+        )
+
+        response = hook.run(
+            endpoint=endpoint["path"],
+            extra_options={"timeout": 30},
+        )
+
+        data = response.json()
+
+        if not isinstance(data, list) or not data:
+            raise ValueError(
+                f"No observations from {endpoint['name']}"
+            )
+
+        count = len(data)
+
+        if isinstance(data[0], list):
+            count -= 1
+
+        logger.info(
+            "%s: Retrieved %s observations",
+            endpoint["name"],
+            count,
+        )
+
+        return {
+            "dataset": endpoint["name"],
+            "observations": count,
+        }
+    ```
+
+    The task accommodates both lists of observation objects and tabular JSON responses that include a header row.
+
+    The `map_index_template` parameter assigns a descriptive name to each mapped task instance instead of displaying only a numeric index.
+
+    <Note>
+      Named map indexes are rendered after task execution. A task instance may initially appear with a numeric index.
+    </Note>
+  </Step>
+
+  <Step title="Aggregate the results">
+    Define a downstream task that summarizes the results:
+
+    ```python
+    @task
+    def summarize(results):
+        total = 0
+
+        for result in results:
+            logger.info(
+                "%s: %s observations",
+                result["dataset"],
+                result["observations"],
+            )
+            total += result["observations"]
+
+        logger.info("Total observations: %s", total)
+    ```
+
+    Airflow provides the outputs of the mapped task instances as a lazy sequence that can be iterated over.
+
+    Returning observation counts instead of complete datasets also minimizes the amount of data transferred through XCom.
+  </Step>
+
+  <Step title="Configure task mapping">
+    Instantiate the tasks and define their dependencies:
+
+    ```python
+    endpoints = discover_endpoints()
+    fetched = fetch.expand(endpoint=endpoints)
+    summary = summarize(fetched)
+
+    endpoints >> fetched >> summary
+    ```
+
+    Outside the DAG function, instantiate the DAG:
+
+    ```python
+    space_weather_monitoring()
+    ```
+
+    The `expand()` method instructs Airflow to create a separate `fetch` task instance for each endpoint returned by `discover_endpoints`.
+
+    The TaskFlow API automatically establishes dependencies through task arguments. The explicit dependency operators make the execution sequence visible in the source code.
+  </Step>
+</Steps>
+
+## Execute the monitoring DAG
+
+<Steps>
+  <Step title="Validate the DAG">
+    From the Airflow project directory, run:
+
+    ```bash
+    astro dev parse
+    ```
+
+    Verify that the DAG parses without errors.
+  </Step>
+
+  <Step title="Trigger the DAG">
+    Open the Airflow UI and locate `space_weather_monitoring`.
+
+    Trigger a manual DAG run.
+
+    <Frame>
+      <img
+        src="/images/dynamic-mapping-dag.png"
+        alt="Airflow monitoring DAG with discovery, mapped fetch, and summary tasks"
+      />
+    </Frame>
+  </Step>
+
+  <Step title="Inspect mapped task instances">
+    Select the `fetch` task and inspect its mapped instances.
+
+    Verify that Airflow creates three task instances, one for each configured NOAA endpoint.
+
+    <Frame>
+      <img
+        src="/images/mapped-task-instances.png"
+        alt="Individual mapped task instances identified by NOAA dataset names"
+      />
+    </Frame>
+
+    Each instance maintains its own execution state, logs, and retry attempts. Instances can execute concurrently, subject to available resources and Airflow concurrency limits.
+  </Step>
+
+  <Step title="Review the aggregated results">
+    Open the logs for the `summarize` task.
+
+    Verify that the logs contain an observation count for each dataset and a combined total.
+
+    <Frame>
+      <img
+        src="/images/monitoring-summary.png"
+        alt="Summary task logs containing observation counts for all three NOAA datasets"
+      />
+    </Frame>
+  </Step>
+</Steps>
+
+## Compare static and dynamic tasks
+
+| Characteristic | Static tasks | Dynamic task mapping |
+| --- | --- | --- |
+| Task instance count | Determined by DAG definition | Determined at runtime |
+| Reusability | May require repeated task definitions | Single reusable task definition |
+| Input collection | Explicitly configured during DAG construction | Can originate from an upstream task |
+| Execution state | Tracked per task instance | Tracked per mapped task instance |
+| Scalability | Requires additional task definitions or generation logic | Expands based on input collection |
+
+## Troubleshooting
+
+| Issue | Possible solution |
+| --- | --- |
+| HTTP 404 error | Verify that the endpoint exists in the NOAA product directory. |
+| Mapped task fails | Inspect the logs for the individual mapped instance. |
+| No mapped instances appear | Verify that the discovery task returns a nonempty list. |
+| Summary task does not execute | Verify that all upstream mapped instances succeeded. |
+| Mapped instances display numeric indexes | Wait for task execution and verify the map index template. |
+
+<Note>
+  By default, the summary task requires all upstream mapped instances to succeed. A failed mapped instance can prevent result aggregation.
+</Note>
+
+## Next steps
+
+The monitoring pipeline can now retrieve multiple datasets without requiring a separate task definition for each data source.
+
+Continue to [Test your pipeline](/development/testing) to implement automated tests for the ingestion pipeline.
