@@ -6,6 +6,8 @@ services:
     environment:
       POSTGRES_USER: spaceweather
       POSTGRES_DB: spaceweather
+    networks:
+      - airflow
     ports:
       - "127.0.0.1:5433:5432"
     volumes:
@@ -18,3 +20,5 @@ services:
 
 volumes:
   space-weather-data:
+
+

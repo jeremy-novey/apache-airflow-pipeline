@@ -5,6 +5,7 @@ import logging
 from airflow.providers.http.hooks.http import HttpHook
 from airflow.sdk import dag, task
 
+from airflow.providers.postgres.hooks.postgres import PostgresHook
 
 
 
@@ -111,11 +112,25 @@ def space_weather_ingestion():
         for key, value in latest.items():
             logger.info("%s: %s", key, value)
 
+    @task
+    def test_database():
+        hook = PostgresHook(
+            postgres_conn_id="space_weather_db"
+        )
+
+        result = hook.get_first(
+            "SELECT current_database(), current_user;"
+        )
+
+        logger.info("Database: %s", result[0])
+        logger.info("User: %s", result[1])
+
     extracted = extract()
     validated = validate(extracted)
     transformed = transform(validated)
     summary = summarize(transformed)
+    database_test = test_database()
 
-    extracted >> validated >> transformed >> summary
+    extracted >> validated >> transformed >> summary >> database_test
 
 space_weather_ingestion()
