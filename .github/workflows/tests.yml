@@ -1,0 +1,42 @@
+name: Airflow Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "airflow/**"
+      - ".github/workflows/tests.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "airflow/**"
+      - ".github/workflows/tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test Airflow project
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: airflow
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Astro CLI
+        run: curl -sSL https://install.astronomer.io | sudo bash
+
+      - name: Verify Astro CLI installation
+        run: astro version
+
+      - name: Validate DAGs
+        run: astro dev parse
+
+      - name: Run automated tests
+        run: astro dev pytest
