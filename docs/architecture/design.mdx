@@ -1,0 +1,416 @@
+---
+title: "Architecture and design decisions"
+description: "Explore the architectural components, engineering decisions, trade-offs, and limitations of the Space Weather Pipeline."
+---
+
+The Space Weather Pipeline uses Apache Airflow to orchestrate
+data retrieval, processing, and persistence. Its architecture
+prioritizes maintainability, reproducibility, and separation
+of concerns.
+
+This document describes the system architecture and the
+reasoning behind its implementation.
+
+## System architecture
+
+```mermaid
+flowchart TB
+    NOAA["NOAA SWPC API"]
+
+    subgraph Local["Local Astro environment"]
+        subgraph Airflow["Apache Airflow 3"]
+            Scheduler[Scheduler]
+            Processor[DAG processor]
+            API[API server]
+            Tasks[Task execution]
+        end
+
+        Module[Python processing module]
+        Metadata[(Airflow metadata database)]
+        Storage[(Space weather database)]
+    end
+
+    subgraph Development["Development infrastructure"]
+        GitHub[GitHub repository]
+        CI[GitHub Actions]
+        Docs[Mintlify documentation]
+    end
+
+    Processor --> Metadata
+    Scheduler --> Metadata
+    Scheduler --> Tasks
+    API <--> Metadata
+    Tasks --> NOAA
+    Tasks --> Module
+    Tasks --> Storage
+
+    GitHub --> CI
+    GitHub --> Docs
+```
+
+The local Astro environment provides Airflow orchestration
+and task execution. A dedicated PostgreSQL database stores
+space weather observations independently of Airflow's
+metadata database.
+
+GitHub provides version control and continuous integration,
+while Mintlify publishes the accompanying documentation.
+
+## Architectural components
+
+| Component | Responsibility |
+| --- | --- |
+| Ingestion DAG | Retrieve, validate, transform, and persist observations. |
+| Monitoring DAG | Retrieve multiple datasets and aggregate observation counts. |
+| Python processing module | Implement reusable validation and transformation logic. |
+| Airflow metadata database | Maintain orchestration metadata and execution state. |
+| Space weather database | Persist processed NOAA observations. |
+| GitHub Actions | Automate DAG validation and unit testing. |
+| Mintlify | Publish technical documentation. |
+
+## Design decisions
+
+### Use Airflow for orchestration
+
+**Decision:** Implement the pipelines using Apache Airflow
+and the TaskFlow API.
+
+**Rationale:** Airflow provides scheduling, dependency
+management, retries, execution visibility, and task-level
+logging without requiring custom orchestration infrastructure.
+
+**Alternative:** A scheduled Python script could retrieve
+and store the same observations with fewer dependencies.
+
+**Trade-off:** Airflow introduces additional infrastructure
+and operational complexity. For a small ingestion workload,
+a standalone script may be sufficient. Airflow was selected
+to demonstrate orchestration capabilities that extend to
+more complex workflows.
+
+### Separate ingestion and monitoring
+
+**Decision:** Implement ingestion and monitoring as
+independent DAGs.
+
+The ingestion DAG persists planetary K-index observations,
+while the monitoring DAG retrieves multiple datasets and
+reports observation counts.
+
+**Rationale:** The workflows have different responsibilities
+and execution requirements. Separating them allows independent
+scheduling, execution, troubleshooting, and future expansion.
+
+**Alternative:** Combine both workflows into a single DAG.
+
+**Trade-off:** Independent DAGs introduce additional
+configuration but reduce coupling between workflows.
+
+### Separate processing logic from orchestration
+
+**Decision:** Move validation, transformation, and storm
+classification into a reusable Python module.
+
+```mermaid
+flowchart LR
+    A[Airflow tasks] --> C[Processing module]
+    B[pytest tests] --> C
+    C --> D[Validation]
+    C --> E[Transformation]
+    C --> F[Classification]
+```
+
+**Rationale:** Data processing functions do not require
+Airflow-specific functionality. Separating them allows
+independent testing and reuse.
+
+**Alternative:** Implement all processing logic directly
+inside Airflow task definitions.
+
+**Trade-off:** A separate module introduces additional
+files and imports but improves testability and
+maintainability.
+
+### Use Airflow connections
+
+**Decision:** Configure external service connections
+independently of DAG definitions.
+
+| Connection ID | Purpose |
+| --- | --- |
+| `noaa_swpc` | Retrieve NOAA datasets using HTTP. |
+| `space_weather_db` | Connect to the observation database. |
+
+**Rationale:** Connection management separates service
+configuration and credentials from application logic.
+
+**Alternative:** Define endpoint URLs and database
+credentials directly in Python.
+
+**Trade-off:** Connections require environment configuration
+before execution, but allow the same DAG definitions to
+operate across different environments without embedding
+credentials in source code.
+
+### Use a dedicated PostgreSQL database
+
+**Decision:** Store observations in a separate PostgreSQL
+instance rather than Airflow's metadata database.
+
+**Rationale:** Application data and orchestration metadata
+have different responsibilities and lifecycles. Separating
+them prevents the observation workload from directly
+competing with Airflow metadata operations.
+
+**Alternative:** Store observations in the Airflow metadata
+database or in local files.
+
+**Trade-off:** A dedicated database introduces another
+service to configure and maintain but provides a clearer
+separation of responsibilities.
+
+### Use idempotent database operations
+
+**Decision:** Use the observation timestamp as the primary
+key and PostgreSQL upserts to persist observations.
+
+The NOAA planetary K-index endpoint returns a rolling
+collection of observations. Successive requests can
+contain overlapping records.
+
+```mermaid
+flowchart TD
+    A[Retrieve observation] --> B{Timestamp exists?}
+    B -->|No| C[Insert record]
+    B -->|Yes| D[Update existing record]
+    C --> E[Persist observation]
+    D --> E
+```
+
+**Rationale:** Upserts prevent duplicate observations
+and allow updated measurements to replace existing values.
+
+**Alternative:** Append every retrieved observation
+without checking for existing records.
+
+**Trade-off:** Upserts require a unique record identifier
+and conflict-handling logic. They also replace previous
+values rather than preserving a complete revision history.
+
+The current implementation prevents duplicate records
+but updates the `updated_at` timestamp when existing
+observations are processed again.
+
+### Disable historical catchup
+
+**Decision:** Configure the ingestion DAG with an hourly
+schedule and `catchup=False`.
+
+**Rationale:** The NOAA endpoint provides a rolling dataset
+rather than supporting retrieval by historical Airflow
+data intervals.
+
+Automatically executing missed historical intervals
+would repeatedly retrieve the currently available dataset
+rather than reconstructing historical observations.
+
+**Alternative:** Enable catchup and implement interval-specific
+historical retrieval.
+
+**Trade-off:** Disabling catchup avoids unnecessary API
+requests but does not recover observations that are no
+longer available from the source.
+
+### Limit concurrent ingestion runs
+
+**Decision:** Configure `max_active_runs=1` for the
+ingestion DAG.
+
+**Rationale:** Prevent overlapping ingestion runs from
+performing concurrent writes to the same observation
+records.
+
+**Alternative:** Allow multiple active DAG runs.
+
+**Trade-off:** Serializing DAG runs limits throughput
+but simplifies execution behavior for this relatively
+small workload.
+
+### Use dynamic task mapping
+
+**Decision:** Retrieve monitoring datasets using a single
+mapped task definition.
+
+```python
+endpoints = discover_endpoints()
+fetched = fetch.expand(endpoint=endpoints)
+summary = summarize(fetched)
+```
+
+**Rationale:** Dynamic task mapping allows the number of
+task instances to be determined at runtime from the
+configured endpoint collection.
+
+Each mapped instance has independent execution state,
+logs, and retry attempts.
+
+**Alternative:** Define a separate retrieval task for
+each NOAA endpoint.
+
+**Trade-off:** Dynamic mapping introduces runtime expansion
+and result aggregation concepts but avoids maintaining
+repetitive task definitions.
+
+### Minimize XCom payloads
+
+**Decision:** Return observation counts rather than complete
+datasets from monitoring tasks.
+
+**Rationale:** The monitoring workflow only requires dataset
+names and observation counts. Returning complete datasets
+would transfer information that downstream tasks do not use.
+
+The ingestion workflow currently transfers its small
+observation dataset through XCom between processing tasks.
+
+**Alternative:** Persist intermediate datasets in external
+storage and transfer references through XCom.
+
+**Trade-off:** Direct XCom transfer simplifies the ingestion
+pipeline but is unsuitable for arbitrarily large datasets.
+Larger workloads should use external storage.
+
+### Automate validation through continuous integration
+
+**Decision:** Execute DAG parsing and pytest through
+GitHub Actions.
+
+**Rationale:** Automated validation detects syntax errors,
+invalid imports, and data processing regressions without
+requiring manual test execution for every change.
+
+**Alternative:** Execute all tests manually before
+publishing changes.
+
+**Trade-off:** Continuous integration requires workflow
+configuration and runner resources but improves
+consistency and repeatability.
+
+### Maintain documentation alongside source code
+
+**Decision:** Store the Airflow project and Mintlify
+documentation in a single Git repository.
+
+```text
+apache-airflow-pipeline/
+├── .github/workflows/
+├── airflow/
+└── docs/
+```
+
+**Rationale:** Related implementation and documentation
+changes can be maintained and reviewed together.
+
+GitHub Actions path filters allow documentation-only
+changes to avoid unnecessary Airflow test execution.
+
+**Alternative:** Maintain separate repositories for
+implementation and documentation.
+
+**Trade-off:** A shared repository requires directory-specific
+build and publishing configuration but simplifies
+coordination between code and documentation.
+
+## Failure handling
+
+The pipeline incorporates several mechanisms for
+detecting and handling failures.
+
+| Failure condition | Current behavior |
+| --- | --- |
+| HTTP request fails | Task fails and is eligible for retry. |
+| NOAA endpoint is unavailable | HTTP error is recorded in task logs. |
+| Dataset is empty | Validation raises an exception. |
+| Required fields are missing | Validation raises an exception. |
+| K-index is outside the valid range | Transformation raises an exception. |
+| Database operation fails | Load task fails and is eligible for retry. |
+| Observation already exists | PostgreSQL updates the existing record. |
+| Mapped task fails | Summary task does not execute unless upstream tasks succeed. |
+| DAG contains an import error | Automated DAG validation fails. |
+
+## Current limitations
+
+The project is a technical demonstration rather than
+a production space weather monitoring service.
+
+Current limitations include:
+
+- Pipeline execution depends on a running local
+  Astro environment.
+- NOAA endpoint availability and response formats
+  are controlled by an external service.
+- Historical observations cannot be recovered after
+  they leave the rolling source dataset.
+- Validation checks required fields but does not
+  enforce a comprehensive data schema.
+- Intermediate ingestion datasets are transferred
+  through XCom.
+- Unit tests do not verify live API or database
+  connectivity.
+- Database schema creation occurs within the load task.
+- Automated external failure notifications are not configured.
+- Storm classification uses simplified K-index thresholds.
+- Continuous deployment is not configured.
+
+## Future improvements
+
+The architecture can be extended as operational
+requirements evolve.
+
+| Improvement | Benefit |
+| --- | --- |
+| Asset-based scheduling | Coordinate data-dependent workflows. |
+| Schema validation | Detect unexpected source data changes. |
+| Database migrations | Manage schema changes independently of ingestion. |
+| Integration testing | Verify external service interactions. |
+| External intermediate storage | Support larger datasets. |
+| Failure notifications | Improve operational awareness. |
+| Database backups | Protect persisted observations. |
+| Dependency version pinning | Improve build reproducibility. |
+| Managed Airflow deployment | Enable execution independently of local infrastructure. |
+
+These improvements represent potential extensions
+rather than currently implemented capabilities.
+
+## Related documentation
+
+<CardGroup cols={2}>
+  <Card
+    title="Build an ETL pipeline"
+    icon="database"
+    href="/development/etl-pipeline"
+  >
+    Explore the ingestion pipeline implementation.
+  </Card>
+  <Card
+    title="Implement dynamic task mapping"
+    icon="layer-group"
+    href="/development/dynamic-task-mapping"
+  >
+    Explore runtime task expansion and aggregation.
+  </Card>
+  <Card
+    title="Test your pipeline"
+    icon="flask"
+    href="/development/testing"
+  >
+    Review automated testing and reusable processing logic.
+  </Card>
+  <Card
+    title="Configure continuous integration"
+    icon="code-branch"
+    href="/development/continuous-integration"
+  >
+    Review automated validation using GitHub Actions.
+  </Card>
+</CardGroup>

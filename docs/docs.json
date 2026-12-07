@@ -28,6 +28,12 @@
           "development/testing",
           "development/continuous-integration"
         ]
+      },
+      {
+        "group": "Architecture",
+        "pages": [
+          "architecture/design"
+        ]
       }
     ],
     "global": {
