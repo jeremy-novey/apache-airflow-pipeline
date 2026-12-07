@@ -8,7 +8,7 @@ The project demonstrates data orchestration, ETL development,
 automated testing, continuous integration, and docs-as-code
 using the Astro CLI and Mintlify.
 
-[![Airflow Tests](https://github.com/jeremy-novey/docs/actions/workflows/tests.yml/badge.svg)](https://github.com/jeremy-novey/docs/actions/workflows/tests.yml)
+[![Airflow Tests](https://github.com/jeremy-novey/apache-airflow-pipeline/actions/workflows/tests.yml/badge.svg)](https://github.com/jeremy-novey/apache-airflow-pipeline/actions/workflows/tests.yml)
 
 **[Read the documentation](https://jeremynovey.mintlify.site/)**
 
@@ -119,8 +119,8 @@ logs, and retry attempts.
 ### Clone the repository
 
 ```bash
-git clone https://github.com/jeremy-novey/docs.git
-cd docs/airflow
+git clone https://github.com/jeremy-novey/apache-airflow-pipeline.git
+cd apache-airflow-pipeline/airflow
 ```
 
 ### Configure the environment
