@@ -1,46 +1,188 @@
 ---
 title: "Space Weather Pipeline"
-description: "Orchestrating space weather data with Apache Airflow and Astro."
+description: "An end-to-end data orchestration project built with Apache Airflow 3 and the Astro CLI."
 ---
 
-## Overview
+The Space Weather Pipeline retrieves, processes, and stores
+geomagnetic observations from NOAA's Space Weather Prediction
+Center using Apache Airflow.
 
-Space Weather Pipeline is a data engineering project designed
-to automate the collection, processing, and storage of space
-weather observations using Apache Airflow and Astro.
+Explore the development of a data pipeline from initial environment
+configuration through workflow orchestration, database integration,
+automated testing, and continuous integration.
 
-The project uses publicly available data from the National
-Oceanic and Atmospheric Administration (NOAA) Space Weather
-Prediction Center (SWPC).
+<CardGroup cols={2}>
+  <Card
+    title="Get started"
+    icon="rocket"
+    href="/quickstart"
+  >
+    Configure your local environment and start running Airflow.
+  </Card>
+  <Card
+    title="Explore the source code"
+    icon="github"
+    href="https://github.com/jeremy-novey/apache-airflow-pipeline"
+  >
+    Review DAG definitions, Python modules, tests, and CI configuration.
+  </Card>
+</CardGroup>
 
-## Project objectives
+## Pipeline architecture
 
-- Automate data ingestion from external APIs.
-- Develop modular, maintainable Airflow DAGs.
-- Manage containerized development environments with Astro CLI.
-- Validate and transform incoming data.
-- Implement scheduling, retries, and failure handling.
-- Test and monitor pipeline execution.
+The project consists of two complementary workflows: an ingestion
+pipeline that persists observations to PostgreSQL and a monitoring
+pipeline that retrieves multiple NOAA datasets concurrently.
+
+```mermaid
+flowchart TD
+    NOAA["NOAA SWPC API"]
+
+    subgraph Airflow["Apache Airflow 3"]
+        subgraph Ingestion["Ingestion pipeline"]
+            A[Extract] --> B[Validate]
+            B --> C[Transform]
+            C --> D[Load]
+            D --> E[Summarize]
+        end
+
+        subgraph Monitoring["Monitoring pipeline"]
+            F[Discover endpoints]
+            F --> G[Mapped fetch tasks]
+            G --> H[Summarize]
+        end
+    end
+
+    NOAA --> A
+    NOAA --> G
+    D --> DB[(PostgreSQL)]
+```
+
+## Explore the project
+
+<CardGroup cols={2}>
+  <Card
+    title="Develop Airflow DAGs"
+    icon="diagram-project"
+    href="/development/first-dag"
+  >
+    Define tasks, establish dependencies, and orchestrate workflows
+    using the TaskFlow API.
+  </Card>
+  <Card
+    title="Configure connections"
+    icon="plug"
+    href="/development/connections"
+  >
+    Manage external service connections independently of pipeline logic.
+  </Card>
+  <Card
+    title="Build an ETL pipeline"
+    icon="database"
+    href="/development/etl-pipeline"
+  >
+    Extract, validate, transform, and persist NOAA observations
+    using PostgreSQL upserts.
+  </Card>
+  <Card
+    title="Automate execution"
+    icon="clock"
+    href="/development/scheduling"
+  >
+    Configure recurring schedules, retries, and execution constraints.
+  </Card>
+  <Card
+    title="Scale with dynamic task mapping"
+    icon="layer-group"
+    href="/development/dynamic-task-mapping"
+  >
+    Generate task instances at runtime and aggregate results
+    from multiple data sources.
+  </Card>
+  <Card
+    title="Implement automated testing"
+    icon="flask"
+    href="/development/testing"
+  >
+    Validate data processing logic with pytest fixtures,
+    parameterization, and DAG import tests.
+  </Card>
+  <Card
+    title="Configure continuous integration"
+    icon="code-branch"
+    href="/development/continuous-integration"
+  >
+    Automatically validate DAG definitions and execute tests
+    using GitHub Actions.
+  </Card>
+</CardGroup>
+
+## Pipeline in action
+
+<Frame caption="Space weather ingestion pipeline executing successfully in Apache Airflow 3.">
+  <img
+    src="/images/etl-dag.png"
+    alt="Successful execution of the five-task space weather ingestion DAG"
+  />
+</Frame>
+
+The ingestion pipeline retrieves planetary K-index observations
+from NOAA, classifies geomagnetic activity, and stores normalized
+records in PostgreSQL.
+
+The monitoring pipeline extends this architecture through dynamic
+task mapping, allowing multiple datasets to be retrieved using
+a single reusable task definition.
+
+## Engineering practices
+
+The project incorporates engineering practices that support
+maintainability, reliability, and reproducibility.
+
+| Practice | Implementation |
+| --- | --- |
+| Separation of concerns | Independent orchestration and data processing logic |
+| Idempotency | PostgreSQL upserts prevent duplicate observations |
+| Configuration management | Airflow connections and environment variables |
+| Fault tolerance | Configurable task retries |
+| Observability | Task-level logging and execution states |
+| Automated testing | Unit tests and DAG import validation |
+| Continuous integration | Automated validation through GitHub Actions |
+| Docs-as-code | Version-controlled MDX documentation |
 
 ## Technology stack
 
 | Technology | Purpose |
 | --- | --- |
-| Apache Airflow | Workflow orchestration |
-| Astro CLI | Local development |
-| Python | Data processing |
-| Docker | Containerized execution |
-| PostgreSQL | Data storage |
+| Apache Airflow 3 | Workflow orchestration |
+| Astro CLI | Local development and testing |
+| Python | DAG development and data processing |
+| Docker | Containerized development environment |
+| PostgreSQL | Persistent observation storage |
+| NOAA SWPC | Space weather data |
 | pytest | Automated testing |
+| GitHub Actions | Continuous integration |
+| Mintlify | Documentation authoring and publishing |
 
-## Get started
+## About this project
 
-<CardGroup cols={2}>
-  <Card title="Quickstart" icon="rocket" href="/quickstart">
-    Set up the local development environment.
-  </Card>
-  <Card title="Data source" icon="sun"
-    href="https://www.swpc.noaa.gov/">
-    Explore NOAA space weather observations.
-  </Card>
-</CardGroup>
+The Space Weather Pipeline is an independently developed technical
+demonstration of data orchestration and documentation engineering.
+
+The accompanying documentation follows the implementation process,
+providing reproducible instructions, working code examples,
+architecture diagrams, verification procedures, and troubleshooting
+guidance.
+
+Pipeline execution occurs in a local Astro development environment.
+The source code, continuous integration workflow, and documentation
+are publicly available.
+
+<Card
+  title="Start building"
+  icon="arrow-right"
+  href="/quickstart"
+>
+  Set up your development environment and build the pipeline
+  from the ground up.
+</Card>
