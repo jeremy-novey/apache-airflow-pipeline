@@ -7,17 +7,18 @@ from airflow.sdk import dag, task
 
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 
-
+from airflow.sdk import get_current_context
 
 logger = logging.getLogger(__name__)
 
 
 @dag(
     dag_id="space_weather_ingestion",
-    description="Retrieve planetary K-index data from NOAA",
+    description="Retrieve and store planetary K-index data from NOAA",
     start_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
-    schedule=None,
+    schedule="0 * * * *",
     catchup=False,
+    max_active_runs=1,
     default_args={
         "retries": 2,
         "retry_delay": timedelta(minutes=1),
@@ -28,6 +29,19 @@ def space_weather_ingestion():
 
     @task
     def extract():
+
+        context = get_current_context()
+
+        logger.info(
+            "Data interval start: %s",
+            context.get("data_interval_start")
+        )
+
+        logger.info(
+            "Data interval end: %s",
+            context.get("data_interval_end")
+        )
+    
         hook = HttpHook(
             method="GET",
             http_conn_id="noaa_swpc",
@@ -172,5 +186,5 @@ def space_weather_ingestion():
     summary = summarize(transformed)
 
     extracted >> validated >> transformed >> loaded >> summary
-    
+
 space_weather_ingestion()
