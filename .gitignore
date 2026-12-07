@@ -1,11 +1,28 @@
+# Environment configuration
 .env
 .env.*
 !.env.example
 
+# Python
 __pycache__/
-*.pyc
-.venv/
+*.py[cod]
 .pytest_cache/
+.venv/
+venv/
+.coverage
+htmlcov/
 
+# Airflow
+airflow/logs/
+airflow/airflow.db
+airflow/airflow.cfg
+
+# Node.js
 node_modules/
-.airflow/
+npm-debug.log*
+
+# IDE and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
