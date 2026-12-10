@@ -239,3 +239,92 @@ def test_update_full_page_with_short_continuation(client):
     client.PAGE_SIZE = 2
     client.session.get = Mock(side_effect=[make_response([make_item(1, C), make_item(2, B)], NEXT), make_response([make_item(3, A)])])
     assert len(list(client.iter_pull_request_pages(SINCE))) == 2
+def test_targeted_comment_multiple_pages(client):
+    first = make_item(1, '2024-01-01T00:00:00Z')
+    second = make_item(2, A)
+
+    client.session.get = Mock(side_effect=[
+        make_response([first], NEXT),
+        make_response([second]),
+    ])
+
+    assert list(client.iter_issue_comment_pages(42136)) == [
+        [first], [second]
+    ]
+
+    calls = client.session.get.call_args_list
+
+    assert calls[0].args[0] == (
+        'https://api.github.com/repos/apache/airflow/'
+        'issues/42136/comments'
+    )
+    assert calls[0].kwargs['params'] == {
+        'sort': 'created',
+        'direction': 'asc',
+        'per_page': 100,
+    }
+    assert calls[1].kwargs['params'] is None
+    assert client.session.get.call_count == 2
+
+
+@pytest.mark.parametrize(
+    'issue_number',
+    [0, -1, None, '42136', 1.5, True],
+)
+def test_targeted_comment_invalid_issue_number(
+    client, issue_number
+):
+    client.session.get = Mock()
+
+    with pytest.raises(ValueError, match='positive integer'):
+        list(client.iter_issue_comment_pages(issue_number))
+
+    client.session.get.assert_not_called()
+
+
+def test_targeted_comment_empty_conversation(client):
+    client.session.get = Mock(
+        return_value=make_response([])
+    )
+
+    assert list(client.iter_issue_comment_pages(42136)) == []
+    assert client.session.get.call_count == 1
+
+
+def test_targeted_comment_repeated_link_rejected(client):
+    client.session.get = Mock(
+        return_value=make_response([make_item(1, A)], NEXT)
+    )
+
+    with pytest.raises(RuntimeError, match='Repeated pagination link'):
+        list(client.iter_issue_comment_pages(42136))
+
+
+def test_targeted_comment_empty_page_with_next_rejected(client):
+    client.session.get = Mock(
+        return_value=make_response([], NEXT)
+    )
+
+    with pytest.raises(RuntimeError, match='Empty update page'):
+        list(client.iter_issue_comment_pages(42136))
+
+
+def test_targeted_comment_full_terminal_page_accepted(client):
+    client.PAGE_SIZE = 2
+
+    items = [
+        make_item(1, A),
+        make_item(2, B),
+    ]
+
+    client.session.get = Mock(
+        return_value=make_response(items)
+    )
+
+    assert list(client.iter_issue_comment_pages(42136)) == [
+        items
+    ]
+
+    assert client.session.get.call_count == 1
+
+

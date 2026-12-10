@@ -405,3 +405,256 @@ def test_failure_recorded_before_lock_release(synchronizer):
         synchronizer.sync_resource(REPOSITORY_ID, 'issues', mode='backfill', since=SINCE)
     assert events == ['acquire', 'fail', 'release']
     synchronizer.checkpoints.complete_sync.assert_not_called()
+TARGET_ISSUE = 42136
+TARGET_ISSUE_URL = (
+    "https://api.github.com/repos/apache/airflow/issues/42136"
+)
+
+
+def make_comment(record_id, issue_url=TARGET_ISSUE_URL):
+    return {
+        "id": record_id,
+        "body": f"Test comment {record_id}",
+        "issue_url": issue_url,
+        "html_url": f"https://example.invalid/comment/{record_id}",
+        "created_at": "2024-09-10T00:00:00Z",
+        "updated_at": "2024-09-10T00:00:00Z",
+    }
+
+
+def assert_checkpoints_unchanged(synchronizer):
+    synchronizer.checkpoints.initialize.assert_not_called()
+    synchronizer.checkpoints.get_checkpoint.assert_not_called()
+    synchronizer.checkpoints.start_sync.assert_not_called()
+    synchronizer.checkpoints.complete_sync.assert_not_called()
+    synchronizer.checkpoints.fail_sync.assert_not_called()
+
+
+def test_targeted_comment_backfill(synchronizer):
+    synchronizer.client.BASE_URL = "https://api.github.com"
+
+    first_batch = [make_comment(1), make_comment(2)]
+    second_batch = [make_comment(3)]
+
+    synchronizer.client.iter_issue_comment_pages.return_value = iter([
+        first_batch,
+        second_batch,
+    ])
+
+    synchronizer.database.upsert_comments.side_effect = (
+        lambda repository_id, records: len(records)
+    )
+
+    result = synchronizer.backfill_issue_comments(
+        REPOSITORY_ID, TARGET_ISSUE
+    )
+
+    assert result == {
+        "repository_id": REPOSITORY_ID,
+        "repository": "apache/airflow",
+        "issue_number": TARGET_ISSUE,
+        "resource_type": "comments",
+        "mode": "targeted_backfill",
+        "records_processed": 3,
+        "batches_processed": 2,
+        "checkpoint_advanced": False,
+        "status": "success",
+    }
+
+    synchronizer.client.iter_issue_comment_pages.assert_called_once_with(
+        TARGET_ISSUE
+    )
+
+    synchronizer.checkpoints.resource_lock.assert_called_once_with(
+        REPOSITORY_ID, "comments"
+    )
+
+    assert synchronizer.database.upsert_comments.call_count == 2
+
+    synchronizer.database.upsert_comments.assert_any_call(
+        REPOSITORY_ID, first_batch
+    )
+
+    synchronizer.database.upsert_comments.assert_any_call(
+        REPOSITORY_ID, second_batch
+    )
+
+    assert_checkpoints_unchanged(synchronizer)
+
+
+def test_targeted_comment_empty_conversation(synchronizer):
+    synchronizer.client.BASE_URL = "https://api.github.com"
+    synchronizer.client.iter_issue_comment_pages.return_value = iter([])
+
+    result = synchronizer.backfill_issue_comments(
+        REPOSITORY_ID, TARGET_ISSUE
+    )
+
+    assert result["records_processed"] == 0
+    assert result["batches_processed"] == 0
+    assert result["status"] == "success"
+
+    synchronizer.database.upsert_comments.assert_not_called()
+    assert_checkpoints_unchanged(synchronizer)
+
+
+@pytest.mark.parametrize(
+    "issue_number", [0, -1, None, "42136", 1.5, True]
+)
+def test_targeted_comment_invalid_issue(synchronizer, issue_number):
+    with pytest.raises(ValueError, match="positive integer"):
+        synchronizer.backfill_issue_comments(
+            REPOSITORY_ID, issue_number
+        )
+
+    synchronizer.checkpoints.resource_lock.assert_not_called()
+    synchronizer.client.iter_issue_comment_pages.assert_not_called()
+    synchronizer.database.upsert_comments.assert_not_called()
+
+    assert_checkpoints_unchanged(synchronizer)
+
+
+def test_targeted_comment_wrong_issue(synchronizer):
+    synchronizer.client.BASE_URL = "https://api.github.com"
+
+    synchronizer.client.iter_issue_comment_pages.return_value = iter([
+        [
+            make_comment(1),
+            make_comment(
+                2,
+                "https://api.github.com/repos/apache/airflow/issues/999",
+            ),
+        ],
+    ])
+
+    with pytest.raises(ValueError, match="unexpected issue"):
+        synchronizer.backfill_issue_comments(
+            REPOSITORY_ID, TARGET_ISSUE
+        )
+
+    synchronizer.database.upsert_comments.assert_not_called()
+    assert_checkpoints_unchanged(synchronizer)
+
+
+def test_targeted_comment_invalid_record(synchronizer):
+    synchronizer.client.BASE_URL = "https://api.github.com"
+
+    synchronizer.client.iter_issue_comment_pages.return_value = iter([
+        [{"id": 1}],
+    ])
+
+    with pytest.raises(ValueError):
+        synchronizer.backfill_issue_comments(
+            REPOSITORY_ID, TARGET_ISSUE
+        )
+
+    synchronizer.database.upsert_comments.assert_not_called()
+    assert_checkpoints_unchanged(synchronizer)
+
+
+def test_targeted_comment_storage_failure(synchronizer):
+    synchronizer.client.BASE_URL = "https://api.github.com"
+
+    synchronizer.client.iter_issue_comment_pages.return_value = iter([
+        [make_comment(1)],
+        [make_comment(2)],
+    ])
+
+    synchronizer.database.upsert_comments.side_effect = [
+        1,
+        RuntimeError("storage failed"),
+    ]
+
+    with pytest.raises(RuntimeError, match="storage failed"):
+        synchronizer.backfill_issue_comments(
+            REPOSITORY_ID, TARGET_ISSUE
+        )
+
+    assert synchronizer.database.upsert_comments.call_count == 2
+    assert_checkpoints_unchanged(synchronizer)
+
+
+def test_targeted_comment_count_mismatch(synchronizer):
+    synchronizer.client.BASE_URL = "https://api.github.com"
+
+    synchronizer.client.iter_issue_comment_pages.return_value = iter([
+        [make_comment(1)],
+    ])
+
+    synchronizer.database.upsert_comments.return_value = 0
+
+    with pytest.raises(RuntimeError, match="Unexpected processed record count"):
+        synchronizer.backfill_issue_comments(
+            REPOSITORY_ID, TARGET_ISSUE
+        )
+
+    assert_checkpoints_unchanged(synchronizer)
+
+
+def test_targeted_comment_lock_contention(synchronizer):
+    synchronizer.client.BASE_URL = "https://api.github.com"
+
+    synchronizer.checkpoints.resource_lock.return_value.__enter__.side_effect = (
+        RuntimeError("lock busy")
+    )
+
+    with pytest.raises(RuntimeError, match="lock busy"):
+        synchronizer.backfill_issue_comments(
+            REPOSITORY_ID, TARGET_ISSUE
+        )
+
+    synchronizer.client.iter_issue_comment_pages.assert_not_called()
+    synchronizer.database.upsert_comments.assert_not_called()
+
+    assert_checkpoints_unchanged(synchronizer)
+
+
+def test_targeted_comment_lock_covers_entire_operation(synchronizer):
+    from contextlib import contextmanager
+
+    synchronizer.client.BASE_URL = "https://api.github.com"
+    events = []
+
+    @contextmanager
+    def lock(repository_id, resource_type):
+        assert repository_id == REPOSITORY_ID
+        assert resource_type == "comments"
+
+        events.append("acquire")
+
+        try:
+            yield
+        finally:
+            events.append("release")
+
+    def retrieve(issue_number):
+        assert issue_number == TARGET_ISSUE
+
+        events.append("retrieve")
+        yield [make_comment(1)]
+
+        events.append("retrieve")
+        yield [make_comment(2)]
+
+    def store(repository_id, records):
+        events.append("store")
+        return len(records)
+
+    synchronizer.checkpoints.resource_lock.side_effect = lock
+    synchronizer.client.iter_issue_comment_pages.side_effect = retrieve
+    synchronizer.database.upsert_comments.side_effect = store
+
+    synchronizer.backfill_issue_comments(
+        REPOSITORY_ID, TARGET_ISSUE
+    )
+
+    assert events == [
+        "acquire",
+        "retrieve",
+        "store",
+        "retrieve",
+        "store",
+        "release",
+    ]
+
+    assert_checkpoints_unchanged(synchronizer)

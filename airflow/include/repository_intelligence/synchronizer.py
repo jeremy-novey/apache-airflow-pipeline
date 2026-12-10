@@ -223,6 +223,60 @@ class ResourceSynchronizer:
 
         return since
 
+    def backfill_issue_comments(self, repository_id, issue_number):
+        """Retrieve historical comments without advancing checkpoints."""
+
+        if type(issue_number) is not int or issue_number <= 0:
+            raise ValueError("Issue number must be a positive integer")
+
+        records_processed = 0
+        batches_processed = 0
+
+        expected_issue_url = (
+            f"{self.client.BASE_URL}/repos/"
+            f"{self.repository}/issues/{issue_number}"
+        )
+
+        with self.checkpoints.resource_lock(repository_id, "comments"):
+            for batch in self.client.iter_issue_comment_pages(issue_number):
+
+                self._validate_batch("comments", batch)
+
+                for comment in batch:
+                    if comment["issue_url"] != expected_issue_url:
+                        raise ValueError(
+                            "Comment belongs to an unexpected issue"
+                        )
+
+                stored = self.database.upsert_comments(
+                    repository_id,
+                    batch,
+                )
+
+                if stored != len(batch):
+                    raise RuntimeError(
+                        "Unexpected processed record count"
+                    )
+
+                records_processed += stored
+                batches_processed += 1
+
+        result = {
+            "repository_id": repository_id,
+            "repository": self.repository,
+            "issue_number": issue_number,
+            "resource_type": "comments",
+            "mode": "targeted_backfill",
+            "records_processed": records_processed,
+            "batches_processed": batches_processed,
+            "checkpoint_advanced": False,
+            "status": "success",
+        }
+
+        logger.info("Targeted comment backfill completed: %s", result)
+
+        return result
+    
     def sync_resource(
         self,
         repository_id,

@@ -91,6 +91,24 @@ class GitHubClient:
         )
 
 
+    def iter_issue_comment_pages(self, issue_number):
+        """Stream all discussion comments for a specific issue."""
+
+        if type(issue_number) is not int or issue_number <= 0:
+            raise ValueError(
+                "Issue number must be a positive integer"
+            )
+
+        yield from self._iter_pages(
+            f"repos/{self.repository}/issues/{issue_number}/comments",
+            params={
+                "sort": "created",
+                "direction": "asc",
+            },
+            strict=True,
+            allow_full_terminal=True,
+        )
+        
     def iter_comment_pages(self, since):
         """Stream comments using overlapping ascending timestamp segments."""
         if since.tzinfo is None or since.utcoffset() is None:
@@ -356,7 +374,14 @@ class GitHubClient:
             "GitHub request retry attempts exhausted"
         )
 
-    def _iter_pages(self, endpoint, params=None, strict=False):
+
+    def _iter_pages(
+        self,
+        endpoint,
+        params=None,
+        strict=False,
+        allow_full_terminal=False,
+    ):
         """Yield individual pages of GitHub API records."""
 
         params = dict(params or {})
@@ -364,12 +389,14 @@ class GitHubClient:
 
         next_url = endpoint
         page_number = 0
-
         seen_urls = set()
+
         while next_url:
             if strict and next_url in seen_urls:
                 raise RuntimeError("Repeated pagination link")
+
             seen_urls.add(next_url)
+
             response = self._get_response(
                 next_url,
                 params=params,
@@ -399,15 +426,26 @@ class GitHubClient:
             )
 
             if strict and not items and next_url:
-                raise RuntimeError("Empty update page with continuation")
+                raise RuntimeError(
+                    "Empty update page with continuation"
+                )
+
             if items:
                 yield items
-            if strict and not next_url and len(items) >= self.PAGE_SIZE:
-                raise RuntimeError("Ambiguous full terminal page; checkpoint not advanced")
+
+            if (
+                strict
+                and not allow_full_terminal
+                and not next_url
+                and len(items) >= self.PAGE_SIZE
+            ):
+                raise RuntimeError(
+                    "Ambiguous full terminal page; "
+                    "checkpoint not advanced"
+                )
 
             # Subsequent links contain query parameters.
             params = None
-
 
     def _get(self, endpoint, params=None):
         """Return a decoded JSON response."""
