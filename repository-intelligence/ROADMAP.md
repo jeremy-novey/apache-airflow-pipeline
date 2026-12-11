@@ -28,7 +28,8 @@ The platform should demonstrate capabilities in:
 - Implementation checkpoint: `86bdddd`
 - Completed through milestone 5.5.4.
 - Current milestone: 5.5.5 — Searchable documentation retrieval.
-- Steps 5.5.5.1 and 5.5.5.2 are complete. Next is 5.5.5.3.
+- Steps 5.5.5.1 through 5.5.5.6 are complete. Retrieval storage is deployed
+  and validated. Step 5.5.5.7 covers deterministic chunk generation.
 - Development environment: local Airflow and PostgreSQL.
 - External AI dependencies: none.
 
@@ -173,11 +174,11 @@ version-aware evidence source suitable for documentation gap analysis.
 
 1. 5.5.5.1 — Inspect representative corpus structures. Complete.
 2. 5.5.5.2 — Define retrieval units and requirements. Complete and approved.
-3. 5.5.5.3 — Design structure-aware document chunking. Next.
-4. Design structured OpenAPI retrieval units.
-5. Define chunk identity, provenance, and revision relationships.
-6. Implement retrieval-oriented database storage.
-7. Implement deterministic chunk generation.
+3. 5.5.5.3 — Design structure-aware document chunking. Complete and approved.
+4. 5.5.5.4 — Design OpenAPI extraction. Complete and approved.
+5. 5.5.5.5 — Finalize retrieval provenance. Complete and approved.
+6. 5.5.5.6 — Design and implement retrieval storage. Deployed and validated.
+7. 5.5.5.7 — Implement deterministic chunk generation. Next.
 8. Implement PostgreSQL full-text search.
 9. Evaluate technical identifier and exact error-message matching.
 10. Implement version-aware retrieval queries.
@@ -209,6 +210,7 @@ approved design, experimental settings, and evaluation targets.
 - Atomic publication of complete, validated retrieval generations.
 - Extraction coverage accounting and separate development and held-out
   evaluation queries.
+- Whole-corpus HTML extraction audit before initial publication.
 
 #### Architectural constraints
 

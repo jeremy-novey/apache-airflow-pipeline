@@ -789,7 +789,8 @@ Use current database queries to verify subsequent corpus state.
 
 ## 14. Planned retrieval architecture
 
-Status: Design direction approved through step 5.5.5.2. Implementation pending.
+Status: Retrieval storage (5.5.5.6) deployed and validated.
+Extractors and initial retrieval publication are pending.
 
 The [retrieval report](reports/documentation-retrieval.md) records the approved
 requirements, experimental defaults, and open implementation decisions. The
@@ -824,8 +825,10 @@ Potential retrieval boundaries include:
 - Tables.
 - Admonitions.
 
-Inspect actual document structures before finalizing the
-chunking algorithm.
+The approved HTML design assigns ordered blocks to one logical owner
+and records local passage length and final indexed text length. Shared
+Python descriptions retain attribution separate from symbol-specific
+evidence. See the retrieval report for traversal and subdivision rules.
 
 Preserve heading hierarchy, section anchors, code indentation,
 and meaningful table relationships where practical.
@@ -855,8 +858,13 @@ Preserve references to the original specification revision.
 
 Path counts and operation counts must remain distinct.
 
-Evaluate reference resolution requirements before designing
-schema expansion behavior.
+The approved design preserves authored context and emits one unit per
+method and literal path. It records reference resolution independently
+from bounded expansion. Preserve all reference names and pointers,
+including resolved targets whose summaries exceed the expansion budget.
+Use a versioned YAML resource profile and require owner review for
+substantive unsupported semantics. See the retrieval report for limits,
+inheritance, and fixtures.
 
 ### 14.4 Retrieval provenance
 
@@ -892,10 +900,21 @@ unchanged revision output through acquisition observations. Require coverage
 accounting for successful extraction, intentional exclusions, unsupported
 structures, and failures.
 
+Coverage exceptions require explicit owner approval tied to the source
+revision, locator, and algorithm version. Audit the entire effective
+HTML corpus before initial retrieval publication.
+
 Build and validate a candidate generation independently. Publish a complete
 validated generation atomically, keeping the current valid generation active
 during the build. If the latest eligible acquisition has no complete published
 generation, report retrieval as pending for that release.
+
+Publication compares the latest eligible acquisition and expected active
+generation. Coordinate promotion with the acquisition advisory lock and
+run extraction outside that lock. Record Git commit and implementation
+dirty state separately from the extraction fingerprint. Retain completed
+extractions, historical generations, search profiles, diagnostics, and
+approved exceptions indefinitely until measured growth informs retention.
 
 Do not discard original HTML or YAML after chunk generation.
 

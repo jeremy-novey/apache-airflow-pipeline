@@ -39,7 +39,8 @@ An automated data engineering and analytics pipeline that transforms GitHub repo
 ## Development Status
 
 Milestone 5.5.5 — Searchable documentation retrieval is in progress. Corpus
-inspection (5.5.5.1) and retrieval requirements and design (5.5.5.2) are
-complete. Next is 5.5.5.3 — Design structure-aware document chunking.
+inspection and retrieval design through 5.5.5.5 are complete, including
+HTML, OpenAPI, and provenance. Retrieval storage (5.5.5.6) is deployed
+and validated. Deterministic chunk generation (5.5.5.7) is next.
 See the [roadmap](ROADMAP.md) for milestone status and the
 [retrieval report](reports/documentation-retrieval.md) for evidence and decisions.

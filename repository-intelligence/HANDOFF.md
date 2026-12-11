@@ -10,8 +10,8 @@ Last updated: December 11, 2026
 | Implementation commit | `86bdddd` |
 | Completed milestone | 5.5.4 — Documentation storage and metadata |
 | Current milestone | 5.5.5 — Searchable documentation retrieval |
-| Completed steps | 5.5.5.1 — Corpus inspection and 5.5.5.2 — Retrieval units and requirements |
-| Next objective | 5.5.5.3 — Design structure-aware document chunking |
+| Completed steps | 5.5.5.1 through 5.5.5.6 — Corpus inspection, extraction designs, provenance, and deployed retrieval storage |
+| Next objective | 5.5.5.7 — Implement deterministic chunk generation |
 | Target repository | `apache/airflow` |
 | Repository ID | 33884891 |
 
@@ -630,11 +630,12 @@ documentation gap.
 
 ## 15. Immediate next objective
 
-Step 5.5.5.3 is next. Use the
-[approved retrieval design](reports/documentation-retrieval.md) to specify
-HTML block ownership, boundary precedence, subdivision, and anchor fallback
-against the observed corpus. Steps 5.5.5.1 and 5.5.5.2 are complete. Review
-the chunking design before implementation.
+The [retrieval report](reports/documentation-retrieval.md) records the
+approved extraction and provenance contracts, deployed storage, and
+validation. The controlled acquisition selected Airflow 3.4.1 run 34
+with 240 observed URLs. Retrieval remains pending for all releases
+until validated generations are available. Step 5.5.5.7 implements
+deterministic chunk generation.
 
 ## 16. Open implementation decisions
 
