@@ -27,7 +27,8 @@ The platform should demonstrate capabilities in:
 - Branch: `repository-intelligence`
 - Implementation checkpoint: `86bdddd`
 - Completed through milestone 5.5.4.
-- Next milestone: 5.5.5 — Searchable documentation retrieval.
+- Current milestone: 5.5.5 — Searchable documentation retrieval.
+- Steps 5.5.5.1 and 5.5.5.2 are complete. Next is 5.5.5.3.
 - Development environment: local Airflow and PostgreSQL.
 - External AI dependencies: none.
 
@@ -161,7 +162,7 @@ Detailed evidence: `reports/documentation-corpus.md`.
 
 ### 5.5.5 — Implement searchable documentation retrieval
 
-Status: Next
+Status: In progress
 
 Objective:
 
@@ -170,9 +171,9 @@ version-aware evidence source suitable for documentation gap analysis.
 
 #### Proposed implementation sequence
 
-1. Inspect representative HTML document structures.
-2. Define retrieval requirements and retrieval units.
-3. Design structure-aware document chunking.
+1. 5.5.5.1 — Inspect representative corpus structures. Complete.
+2. 5.5.5.2 — Define retrieval units and requirements. Complete and approved.
+3. 5.5.5.3 — Design structure-aware document chunking. Next.
 4. Design structured OpenAPI retrieval units.
 5. Define chunk identity, provenance, and revision relationships.
 6. Implement retrieval-oriented database storage.
@@ -188,6 +189,9 @@ version-aware evidence source suitable for documentation gap analysis.
 The exact implementation sequence may change based on findings.
 Approve significant architectural changes before implementation.
 
+See [the retrieval report](reports/documentation-retrieval.md) for the
+approved design, experimental settings, and evaluation targets.
+
 #### Required capabilities
 
 - Documentation package filtering.
@@ -202,6 +206,9 @@ Approve significant architectural changes before implementation.
 - Code example retrieval.
 - Structured OpenAPI operation retrieval.
 - Reproducible relevance evaluation.
+- Atomic publication of complete, validated retrieval generations.
+- Extraction coverage accounting and separate development and held-out
+  evaluation queries.
 
 #### Architectural constraints
 

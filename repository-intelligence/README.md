@@ -38,4 +38,8 @@ An automated data engineering and analytics pipeline that transforms GitHub repo
 
 ## Development Status
 
-Milestone 1: Project structure and environment setup.
+Milestone 5.5.5 — Searchable documentation retrieval is in progress. Corpus
+inspection (5.5.5.1) and retrieval requirements and design (5.5.5.2) are
+complete. Next is 5.5.5.3 — Design structure-aware document chunking.
+See the [roadmap](ROADMAP.md) for milestone status and the
+[retrieval report](reports/documentation-retrieval.md) for evidence and decisions.

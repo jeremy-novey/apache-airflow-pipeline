@@ -9,8 +9,9 @@ Last updated: December 11, 2026
 | Branch | `repository-intelligence` |
 | Implementation commit | `86bdddd` |
 | Completed milestone | 5.5.4 — Documentation storage and metadata |
-| Next milestone | 5.5.5 — Searchable documentation retrieval |
-| Next objective | Inspect corpus structure and define retrieval units |
+| Current milestone | 5.5.5 — Searchable documentation retrieval |
+| Completed steps | 5.5.5.1 — Corpus inspection and 5.5.5.2 — Retrieval units and requirements |
+| Next objective | 5.5.5.3 — Design structure-aware document chunking |
 | Target repository | `apache/airflow` |
 | Repository ID | 33884891 |
 
@@ -627,110 +628,32 @@ issue identifiers.
 Do not assume that every problem family represents a
 documentation gap.
 
-## 15. Immediate next milestone
+## 15. Immediate next objective
 
-### 5.5.5 — Searchable documentation retrieval
+Step 5.5.5.3 is next. Use the
+[approved retrieval design](reports/documentation-retrieval.md) to specify
+HTML block ownership, boundary precedence, subdivision, and anchor fallback
+against the observed corpus. Steps 5.5.5.1 and 5.5.5.2 are complete. Review
+the chunking design before implementation.
 
-Begin with investigation and architectural design.
-
-Do not immediately create a chunking implementation,
-retrieval schema, or embedding pipeline.
-
-### Step 5.5.5.1 — Inspect representative corpus structures
-
-The initial objective is read-only inspection.
-
-Tasks:
-
-1. Verify the repository branch and working tree.
-2. Inspect the existing documentation schema files.
-3. Verify the current documentation corpus inventory.
-4. Identify representative documents across multiple releases.
-5. Inspect stored HTML structure.
-6. Inspect representative OpenAPI specification structure.
-7. Identify meaningful retrieval boundaries.
-8. Identify structural differences between document types.
-9. Identify structural differences across historical releases.
-10. Summarize findings and propose the next design step.
-
-Include representative examples of:
-
-- Conceptual documentation.
-- Configuration references.
-- Release notes.
-- Troubleshooting or administration documentation.
-- Generated Python API references.
-- OpenAPI specifications.
-
-Use targeted inspection rather than dumping entire large
-documents into the agent context.
-
-Inspect enough actual source content to support conclusions.
-
-### Expected output
-
-Provide a concise investigation report describing:
-
-- Observed HTML structures.
-- Heading and section anchor behavior.
-- Configuration reference structure.
-- Generated API reference structure.
-- Code block and table handling requirements.
-- OpenAPI operation structure.
-- Potential chunking boundaries.
-- Cross-version differences.
-- Identified edge cases.
-- Recommended next design objective.
-
-Do not modify source files or database schemas during
-this initial investigation without approval.
-
-### Step 5.5.5.2 — Define retrieval units and requirements
-
-Begin after reviewing the findings from step 5.5.5.1.
-
-Potential retrieval units include:
-
-- Document sections.
-- Subsections.
-- Configuration entries.
-- Generated API reference entries.
-- Troubleshooting procedures.
-- Individual OpenAPI operations.
-- OpenAPI component schemas.
-
-The final design should be based on observed corpus
-structures rather than generic RAG assumptions.
-
-### Subsequent implementation
-
-Follow the proposed sequence in `ROADMAP.md`.
-
-Establish a deterministic PostgreSQL full-text search
-baseline before introducing embeddings.
-
-## 16. Decisions not yet made
+## 16. Open implementation decisions
 
 The following decisions remain open:
 
 - Retrieval table schema.
-- Chunk identity strategy.
-- Chunk generation algorithm.
-- Maximum retrieval unit size.
-- Minimum retrieval unit size.
-- Context inheritance.
-- Heading hierarchy representation.
+- Physical key encoding and chunk generation algorithm.
+- Tuning experimental size limits and context inheritance.
+- Heading hierarchy storage representation.
 - Table serialization.
 - Code block representation.
-- OpenAPI reference resolution.
+- Concrete OpenAPI reference resolver behavior for unsupported structures.
 - Search field weighting.
 - PostgreSQL text search configuration.
-- Exact identifier matching strategy.
+- Exact identifier indexing and query implementation.
 - Search ranking strategy.
 - Retrieval index maintenance.
-- Retrieval snapshot publication.
-- Evaluation metrics and acceptance thresholds.
-- Whether embeddings provide sufficient additional value.
+- Atomic publication mechanism and generation retention.
+- Evaluation fixture selection and held-out set stewardship.
 
 Do not treat candidate approaches in `ARCHITECTURE.md`
 as finalized implementation contracts.

@@ -789,10 +789,11 @@ Use current database queries to verify subsequent corpus state.
 
 ## 14. Planned retrieval architecture
 
-Status: Not implemented.
+Status: Design direction approved through step 5.5.5.2. Implementation pending.
 
-The following sections establish architectural direction rather
-than finalized database schemas or implementation contracts.
+The [retrieval report](reports/documentation-retrieval.md) records the approved
+requirements, experimental defaults, and open implementation decisions. The
+following sections summarize the architectural direction.
 
 ### 14.1 Retrieval objectives
 
@@ -801,6 +802,12 @@ searchable evidence units.
 
 Each retrieved result should retain sufficient context to support
 independent verification and subsequent documentation analysis.
+
+Specialized extractors emit a common representation for narrative sections,
+configuration entries, Python API symbols, and OpenAPI operations. Release
+notes are narrative units with separate subject-release metadata. Logical
+units identify citable evidence. Physical chunks support indexing and ranking,
+with one ranked result per logical unit.
 
 ### 14.2 HTML retrieval units
 
@@ -880,8 +887,15 @@ A future implementation should support:
 - Rebuilding derived representations without reacquiring sources.
 - Consistent exposure of complete retrieval snapshots.
 
-Evaluate whether chunk generation should be keyed by source
-revision, extraction algorithm version, or both.
+Key generation by source revision and extraction algorithm version. Reuse
+unchanged revision output through acquisition observations. Require coverage
+accounting for successful extraction, intentional exclusions, unsupported
+structures, and failures.
+
+Build and validate a candidate generation independently. Publish a complete
+validated generation atomically, keeping the current valid generation active
+during the build. If the latest eligible acquisition has no complete published
+generation, report retrieval as pending for that release.
 
 Do not discard original HTML or YAML after chunk generation.
 
@@ -915,6 +929,12 @@ Technical identifiers may require supplemental matching for:
 - Exact error messages.
 - Punctuation-sensitive identifiers.
 
+Preserve original identifiers. Initial exact matching is case-sensitive for
+environment variables, Python symbols, configuration keys, API paths, and
+operation IDs. Keep configuration group context. HTTP methods may match
+case-insensitively, and literal error matching may normalize whitespace under
+explicit rules.
+
 Potential supplemental approaches include exact matching,
 substring matching, alternative text search configurations,
 and trigram matching.
@@ -926,6 +946,9 @@ availability and demonstrated usefulness.
 
 Use representative recurring problems as the initial evaluation
 dataset.
+
+Separate development queries from held-out queries and reserve held-out
+judgments for acceptance evaluation.
 
 Record:
 
