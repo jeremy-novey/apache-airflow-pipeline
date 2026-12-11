@@ -790,7 +790,9 @@ Use current database queries to verify subsequent corpus state.
 ## 14. Planned retrieval architecture
 
 Status: Retrieval storage (5.5.5.6) deployed and validated.
-Extractors and initial retrieval publication are pending.
+The common extraction contract, chunk builder, and HTML extractors
+through release notes (5.5.5.7.5) are accepted. OpenAPI extraction and
+initial publication are pending.
 
 The [retrieval report](reports/documentation-retrieval.md) records the approved
 requirements, experimental defaults, and open implementation decisions. The

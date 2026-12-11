@@ -926,3 +926,519 @@ in that scheduled workflow.
 
 Storage deployment and post-deployment validation for step 5.5.5.6
 are complete.
+
+## Common extraction and chunk building — 5.5.5.7.1
+
+The [common records](../../airflow/include/repository_intelligence/retrieval_extraction.py)
+represent a source revision, ordered logical units, blocks and slices,
+identifier occurrences, coverage diagnostics, and explicit shared-body
+and literal evidence. The [chunk builder](../../airflow/include/repository_intelligence/retrieval_chunking.py)
+accepts ordered units and source coverage, validates ancestry, single
+local ownership, evidence references, and slice bounds, and returns
+an extraction result. Use `ExtractionResult.to_storage_rows()` with
+`RetrievalDatabase.complete_extraction()`. No schema revision is needed.
+These modules use the Python standard library. They do not use database
+connections, Airflow, network access, or ranking.
+
+### Identity and configuration
+
+`SourceIdentity.logical_key()` hashes structured source and semantic
+components, or a structural locator when needed. A structural locator
+may disambiguate a colliding semantic key. The identity preserves literal
+paths and canonicalizes HTTP method spelling. Generated unit, block, and
+chunk keys include revision and extraction fingerprint through their
+parent key. DOM helpers encode same-tag sibling ordinals. Pointer helpers
+escape JSON Pointer tokens and then encode the fragment. Logical keys do
+not serve as source fragments.
+
+The [identity helpers](../../airflow/include/repository_intelligence/retrieval_identity.py)
+share canonical serialization and implementation fingerprint inputs with
+storage. Supply an explicit manifest of output-affecting files, including
+the applicable extractor and shared identity, contract, and chunking
+modules. Hash sorted relative paths and file bytes. Files outside the
+manifest do not affect reuse. Use the same
+`ChunkPolicy.profile_config()` output when registering the profile and
+its fingerprint. Git commit and dirty state remain attempt provenance.
+
+### Passage rules
+
+Local bodies of at most 6,000 Unicode characters stay whole. Longer bodies
+prefer boundaries near 3,000 characters. Preserve source order and choose
+the earlier valid boundary on ties. Keep short lead-ins with their next
+block when the pair fits and merge a tail shorter than half the soft
+target when it stays within the ceiling. The builder uses supplied complete
+child boundaries for lists and tables, line boundaries for code, and
+sentence-ending punctuation followed by whitespace as the fallback for
+oversized paragraphs. Source-specific extractors can provide safer
+paragraph boundaries. Unsplittable spans remain intact and receive a
+coverage diagnostic identifying their character interval.
+
+For example, a 6,001-character local projection made from two 3,000-character
+blocks and their separator yields two chunks. An 8,400-character code block
+with three 2,800-character lines yields three slices, preserving the
+original display block and line terminators. A table continuation repeats
+its header as inherited context. A literal spanning two code passages stays
+searchable through its explicit unit-level projection.
+
+Join ordered nonempty projections with one newline. Adjacent slices of
+one block within a passage coalesce so they gain no extra separator. Count
+characters in Python and PostgreSQL, including original line breaks and
+inserted separators. Local length excludes inherited headings, repeated
+table headers, shared bodies, and reference expansions. The final indexed
+text orders inherited context and table headers first, then shared and
+expanded evidence, then the local passage. Shared and expanded text occurs
+in the first chunk only. Explicit identifiers and literals retain their
+evidence and do not affect the passage budget. Context-only units and
+fully excluded revisions may legitimately have zero chunks.
+
+### Validation and remaining work
+
+Run the synthetic chunking tests without a database:
+
+```text
+python -B -m pytest -p no:cacheprovider -q tests/test_retrieval_chunking.py
+```
+
+For the combined suite, set `RETRIEVAL_TEST_DSN` to the fresh isolated
+PostgreSQL 16 database described above and run from the `airflow` directory:
+
+```text
+python -B -m pytest -p no:cacheprovider -q tests/test_retrieval_chunking.py tests/test_retrieval_storage.py tests/test_synchronizer.py tests/test_checkpoints.py tests/test_github_retry.py tests/test_github_pagination.py
+```
+
+The combined run passed 162 tests, including 21 common chunking cases and
+one new database round trip. The round trip registered the exact common
+fingerprint, sealed an extraction with a context-only parent, and compared
+stored local and PostgreSQL-generated indexed lengths with the builder's
+Unicode counts. The live database was not used.
+
+Safe list, table, and other compound boundaries and exact literal candidates
+must come from the source-specific extractors. This step does not infer
+table cell semantics, parse HTML or YAML, resolve OpenAPI references, or
+validate extraction quality across the real corpus. Limits still apply
+to local passage text. Inherited and reference context can make final
+indexed text longer. Corpus-wide coverage, storage sizing, generation
+orchestration, and retrieval-quality evaluation remain pending.
+
+## Narrative HTML extraction — 5.5.5.7.2
+
+Use `extract_narrative_html(revision, html, title=...)` in
+[retrieval_html.py](../../airflow/include/repository_intelligence/retrieval_html.py)
+to turn one stored fragment into an extraction result. Register the
+profile returned by `html_profile()` with the same implementation
+manifest and chunk policy used to fingerprint the revision. Fingerprint
+inputs record Beautiful Soup's version and the Python runtime version,
+since the parser itself is the standard library's explicit
+`html.parser`. Include both HTML modules and the common records,
+identity, and chunk builder in that implementation manifest.
+
+`HtmlDocument` indexes IDs, named anchors, and root-relative DOM paths
+before filtering. It prefers a unique stored main container, then body,
+then fragment. Paths use zero-based same-tag positions and distinct
+text-node positions. A leaf coverage ledger claims nonblank text,
+links, media, and known viewer markers once. Any residual candidate
+gets an unexplained-content failure with a source locator. An unsupported
+embed can have an additional diagnostic while the owning block retains
+its fallback text. These diagnostics describe unsupported semantics
+without assigning another body owner.
+
+Explicit section ancestry takes precedence. A heading stack is scoped
+to the surrounding container for loose headings. The extractor keeps
+introductory prose, multiple top-level units, skipped heading levels,
+and context-only parents with searchable children. Citation selection
+uses unique observed IDs and adjacent empty aliases. A duplicate or
+missing anchor falls back to a verified ancestor or the page. Heading
+blocks supply inherited context without adding to measured local text.
+
+[The block renderer](../../airflow/include/repository_intelligence/retrieval_html_blocks.py)
+keeps ordered display data with link targets, image sources and
+alternative text, list numbering, table cells and spans, captions,
+quotations, and admonition types. Direct list items and simple table
+rows supply safe chunk boundaries. Simple continuation chunks repeat
+the header and caption prefix as context. Merged and irregular tables
+stay intact. Code concatenates highlighted text runs and maps explicit
+line breaks to newlines while preserving indentation and trailing
+newlines. Explicit inline technical markup becomes a literal and exact
+identifier. Complete code blocks get a unit literal so chunk splitting
+does not break exact evidence. The language hint is recorded when the
+markup supplies one.
+
+The traversal exposes a specialized-region handler and the shared DOM
+and block helpers. Configuration groups, Python-domain definitions and
+autosummaries, versioned release-note sections, and recognized API
+viewer markers get explicit deferred dispositions. General preambles
+and surrounding prose remain narrative. The acquisition association
+can later verify an API shell without changing the revision extraction.
+Navigation exclusions require evidence. The observed pager has its
+related-navigation label, next/previous links, and no substantive
+visible body. A local table of contents is excluded only when every
+link resolves uniquely to a matching heading and other text consists
+of a recognized contents label. Descriptive body or link text survives
+when those checks fail.
+
+### Validation and limits
+
+Read-only checks selected stored HTML from the latest successful
+OpenAPI-enabled snapshots using the joins in the corpus investigation.
+They covered Tasks, Troubleshooting, logging, landing, and documentation
+reference pages for three releases. Each stored sample was extracted
+twice and compared using canonical storage-row serialization.
+
+| Release | Stored pages | Units | Chunks | Unexplained candidates |
+|---|---:|---:|---:|---:|
+| 2.10.5 | 9 | 39 | 34 | 0 |
+| 3.0.6 | 10 | 41 | 35 | 0 |
+| 3.4.1 | 10 | 60 | 53 | 0 |
+
+The 3.4.1 Tasks page contains four Mermaid objects. Their fallback
+paragraphs and asset paths were preserved. The external diagram content
+was reported as unsupported and was not fetched. Deferred diagnostics
+also cover the specialized regions encountered in the reference pages.
+The targeted run does not substitute for the required whole-corpus
+audit and cannot establish coverage of every HTML markup variant.
+
+From `airflow`, run the reduced stored-shape and synthetic fixtures with
+`python -B -m pytest -p no:cacheprovider -q tests/test_retrieval_html.py`.
+The combined PostgreSQL 16 regression run used the isolated database
+procedure above and included `test_retrieval_html.py`,
+`test_retrieval_chunking.py`, `test_retrieval_storage.py`,
+`test_synchronizer.py`, `test_checkpoints.py`, `test_github_retry.py`,
+and `test_github_pagination.py`. All 181 tests passed. The narrative
+storage test sealed a synthetic extraction and verified its heading
+context, anchor, and exact identifier occurrence. The live database
+was read only. No specialized extraction, publication, or ranking was
+performed in this checkpoint.
+
+## Configuration reference extraction — 5.5.5.7.3
+
+The shared [HTML entry point](../../airflow/include/repository_intelligence/retrieval_html.py)
+now dispatches bracketed configuration groups within `configurations-ref`.
+The [configuration evidence helper](../../airflow/include/repository_intelligence/retrieval_html_configuration.py)
+reads option keys, labelled fields, explicit version annotations, and
+exact environment-variable occurrences. This changes the HTML algorithm
+identity to `configuration-html-v2`. Include the configuration module
+alongside the HTML renderer, traversal, and common modules in the
+implementation fingerprint manifest.
+
+Each group has a context-only configuration unit. Each recognized
+option heading one level below its group owns one configuration unit,
+using the exact group and option as semantic key components. Existing
+section anchors and adjacent observed aliases use the shared citation
+rules. Colliding keys retain separate structural identities and emit
+an ambiguity diagnostic. Group introductions and unrecognized regions
+keep their own narrative blocks. The same traversal claims each option
+body once and passes its lists, tables, code, links, and admonitions to
+the common block and passage builder. The group and heading labels
+are inherited context.
+
+Read direct definition terms and following values in source order.
+Keep original labels and canonical roles, including an unknown role
+with the authored label retained. An absent field has no row, a
+label without a definition has no value and a malformed-label
+diagnostic, and an explicitly empty definition has an empty value
+record. `None`, `False`, and `""` remain literal text. Types,
+defaults, examples, and allowed-values fields come from authored
+content. Prose that describes choices remains searchable evidence.
+The extractor does not infer a typed default or parse choices from prose.
+
+Recognize singular and plural environment-variable labels.
+Retain explicitly marked tokens with original case and source
+locators. For simple unmarked values, accept a single uppercase token
+or comma-delimited tokens with offsets in the normalized projection.
+Unrecognized text remains in the field and receives a diagnostic
+when it cannot be interpreted as an explicit variable. Marked variable
+occurrences are attributed to the owning field block, and their exact
+literal projections remain available. No variable is derived from an
+option name. Explicit heading status and version directive text are
+recorded separately from presence in other releases. Absence from a
+release does not establish removal, renaming, or deprecation.
+
+### Stored references and comparison
+
+Select `document_path = 'configurations-ref'` using the effective corpus
+query above. In a read-only transaction, load the selected HTML revisions
+and extract each twice. Compare canonical storage rows. Independently
+count bracketed group headings, their direct option sections, and marked
+code occurrences in environment-variable fields against extracted units
+and identifiers. The two chunk columns below distinguish option passages
+from all passages, including narrative introductions.
+
+| Release | Acquisition | Revision | Groups | Options | Env occurrences | Option chunks | Total chunks | Unsupported | Anchor diagnostics | Unexplained |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2.10.5 | 23 | 1482 | 19 | 360 | 326 | 360 | 368 | 0 | 0 | 0 |
+| 2.11.0 | 22 | 1236 | 19 | 362 | 328 | 362 | 370 | 0 | 0 | 0 |
+| 3.0.6 | 21 | 995 | 21 | 294 | 297 | 294 | 306 | 0 | 0 | 0 |
+| 3.1.7 | 20 | 791 | 20 | 275 | 292 | 275 | 287 | 0 | 0 | 0 |
+| 3.2.1 | 19 | 584 | 21 | 299 | 311 | 299 | 312 | 0 | 0 | 0 |
+| 3.3.1 | 18 | 368 | 25 | 331 | 342 | 331 | 348 | 0 | 0 | 0 |
+| 3.4.0 | 33 | 134 | 25 | 345 | 356 | 345 | 362 | 0 | 0 | 0 |
+| 3.4.1 | 34 | 1710 | 25 | 346 | 357 | 346 | 363 | 0 | 0 | 0 |
+
+All eight references matched the independent counts. Group units
+produced no chunks. Representative documented values follow:
+
+| Setting | Evidence in the stored references |
+|---|---|
+| `[logging] remote_logging` | Every sampled release shows type `string`, default `False`, `AIRFLOW__LOGGING__REMOTE_LOGGING`, and an added-in-2.0.0 note. The anchor is `remote-logging` and the alias is `config-logging-remote-logging`. |
+| `[core] executor` | The 2.10.5 and 2.11.0 references list `SequentialExecutor` as the default. The six sampled 3.x references list `LocalExecutor`. All list `AIRFLOW__CORE__EXECUTOR`. |
+| `[core] parallelism` | All list default `32`. The sampled 2.x references label the type `string`, and the sampled 3.x references label it `integer`. |
+| `[database] sql_alchemy_conn` | All list the same SQLite default and the three explicit `AIRFLOW__DATABASE__SQL_ALCHEMY_CONN`, `_CMD`, and `_SECRET` forms. |
+| `[logging] logging_level` | All list type `string`, default `INFO`, and `AIRFLOW__LOGGING__LOGGING_LEVEL`. |
+
+These comparisons describe stored documentation. Runtime configuration
+parsing, defaults, and transitions were not exercised.
+
+### Validation and limits
+
+Run `tests/test_retrieval_html_configuration.py` from the `airflow`
+directory with `python -B -m pytest -p no:cacheprovider -q`. For
+storage validation, use the existing isolated PostgreSQL 16 procedure
+with `RETRIEVAL_TEST_DSN` set to a fresh test database. Include the
+configuration, narrative, chunking, storage, synchronizer, checkpoint,
+GitHub retry, and pagination test files. All 185 tests passed. The
+storage case sealed a configuration result and verified a group-scoped
+key, exact variable attribution, observed alias, explicitly empty
+default, and context-only group.
+
+Validation covers the eight configuration pages and synthetic malformed,
+ambiguous, and oversize shapes. It does not establish whole-corpus
+coverage. Nonstandard layouts without a recognizable group and option
+boundary need explicit review. The live database was read only, and
+no retrieval content was generated or published there.
+
+## Python API extraction — 5.5.5.7.4
+
+The [Python-domain helper](../../airflow/include/repository_intelligence/retrieval_html_python.py)
+handles Sphinx `dl.py` definitions and explicit module sections through
+the [shared HTML entry point](../../airflow/include/repository_intelligence/retrieval_html.py).
+Register the `python-api-html-v3` profile with the Python helper and
+shared HTML and extraction modules in the implementation manifest.
+The deployed schema and storage API are unchanged.
+
+### Ownership and identity
+
+- Direct consecutive `dt` terms paired with their direct `dd`
+  descriptions form a definition group. Use a qualified identifier from
+  explicit signature markup or a compatible Sphinx definition ID.
+  Module sections use an explicit matching `module-…` ID and heading.
+  A term without qualified evidence can join a uniquely compatible
+  explicit signature in the same direct description group. This groups
+  signatures and does not create an additional exact qualified
+  occurrence. Conflicting or unavailable evidence uses structural
+  fallback and a diagnostic. The extractor never supplies a missing
+  namespace from a file path or a containing class.
+- Multiple signatures for one symbol share a symbol key and retain
+  ordered signature blocks. Distinct symbols paired with one
+  description reference a single context-only body owner. Search
+  passages and identifier occurrences identify that evidence as shared.
+  Literal records remain with their body owner. Nested symbols attach
+  to the nearest containing Python symbol, and the enclosing description
+  does not own their text.
+- Keep the signature text as an ordered block, with observed parameter
+  and return-annotation markup in metadata. Separate viewcode controls
+  from the signature text and preserve their link labels, targets, and
+  locators. Retain authored description fields, including parameters,
+  returns, exceptions, unknown labels, and Python version annotations.
+  The common block renderer preserves lists, tables, code, and
+  admonitions in descriptions. Observed anchors and aliases remain
+  separate from structural fallback keys.
+- A local autosummary row can be excluded when it refers to a verified
+  symbol and has no description or its plain description exactly
+  matches the first local description paragraph. Descriptive links,
+  structured content, unique summaries, other section links, and
+  unresolved or cross-page rows remain. Ordinary narrative prose
+  around definitions retains its own owner.
+
+### Effective corpus verification
+
+Use the effective snapshot CTE and HTML revision join above and filter
+on `left(i.document_path, 5) = '_api/'`. Inspect Sphinx definition
+classes and the direct child `dt` and `dd` groups with Beautiful Soup
+in memory. Extract every selected page twice and compare canonical
+storage rows. No live extraction rows were written.
+
+| Release | API pages | Modules | Classes | Functions | Methods | Attributes | Properties | Exceptions | Data | Types |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2.10.5 | 114 | 114 | 79 | 82 | 394 | 444 | 65 | 54 | 113 | 0 |
+| 2.11.0 | 114 | 114 | 80 | 82 | 393 | 446 | 64 | 54 | 114 | 0 |
+| 3.0.6 | 67 | 67 | 46 | 56 | 105 | 147 | 8 | 51 | 52 | 0 |
+| 3.1.7 | 67 | 67 | 44 | 58 | 91 | 144 | 8 | 47 | 53 | 0 |
+| 3.2.1 | 68 | 68 | 46 | 72 | 88 | 135 | 10 | 28 | 60 | 1 |
+| 3.3.1 | 77 | 77 | 58 | 90 | 112 | 164 | 16 | 31 | 73 | 2 |
+| 3.4.0 | 80 | 80 | 60 | 97 | 123 | 175 | 21 | 34 | 81 | 2 |
+| 3.4.1 | 80 | 80 | 60 | 97 | 123 | 175 | 21 | 34 | 82 | 2 |
+
+| Release | Symbols | Context-only units (Python subset) | Qualified occurrences | All identifier occurrences | Chunks | Redundant rows excluded |
+|---|---:|---:|---:|---:|---:|---:|
+| 2.10.5 | 1,345 | 220 (60) | 1,346 | 1,941 | 1,384 | 123 |
+| 2.11.0 | 1,347 | 220 (60) | 1,348 | 1,947 | 1,386 | 124 |
+| 3.0.6 | 532 | 121 (28) | 532 | 924 | 561 | 56 |
+| 3.1.7 | 512 | 120 (28) | 512 | 895 | 544 | 56 |
+| 3.2.1 | 508 | 122 (28) | 508 | 888 | 542 | 63 |
+| 3.3.1 | 623 | 138 (31) | 623 | 1,335 | 668 | 78 |
+| 3.4.0 | 673 | 144 (31) | 673 | 1,422 | 723 | 86 |
+| 3.4.1 | 674 | 144 (31) | 674 | 1,423 | 724 | 87 |
+
+Each release had zero distinct-symbol shared-body relationships,
+anchor diagnostics, unsupported structures, and unexplained coverage
+candidates in these pages. Context-only and chunk counts include
+narrative units on API pages. Qualified occurrences include repeat
+explicit declarations. All identifiers also include exact inline code.
+
+### Representative documented differences
+
+| Release | `BaseHook.get_connection` | `BaseHook.get_hook` |
+|---|---|---|
+| 2.10.5 and 2.11.0 | Class method with `conn_id` and documented return type `airflow.models.connection.Connection`. | Class method with `conn_id`, returning the documented `BaseHook`. |
+| 3.0.6 | Same extracted signature, parameter description, and return type. | Adds `hook_params=None`, described as `dict | None` for hook parameters. |
+| 3.1.7 through 3.4.1 | No generated definition under this exact qualified identity in the selected API pages. | No generated definition under this exact qualified identity in the selected API pages. |
+
+The extracted methods are children of the authored
+`airflow.hooks.base.BaseHook` class. The 2.10.5 and 2.11.0 pages
+both document two adjacent signatures for the nested
+`airflow.decorators.base.TaskDecorator.__call__`, one taking a
+callable and one with keyword-only options. The function
+`airflow.decorators.task_group.task_group` also has two signatures
+in both releases and one authored description. These overloads share
+a symbol unit. The corpus scan did not find distinct symbols with
+a shared description. Synthetic fixtures exercise that separate shape.
+Presence, absence, and signature differences here describe the stored
+generated documentation. They do not establish runtime changes.
+
+### Tests and limitations
+
+From `airflow`, run `python -B -m pytest -p no:cacheprovider -q
+tests/test_retrieval_html_python.py` for synthetic definitions. With a
+fresh isolated PostgreSQL 16 database and `RETRIEVAL_TEST_DSN` as
+described above, add the configuration, narrative, chunking, storage,
+synchronizer, checkpoint, GitHub retry, and pagination suites. All
+193 tests passed. The PostgreSQL fixture verified two symbols pointing
+to one stored description, with exact occurrences attributed to that
+shared evidence. All 667 stored API pages and 6,214 Python symbols were
+inspected in memory. Release-note and OpenAPI extraction and the initial
+publication audit remain pending.
+
+## Release-note extraction — 5.5.5.7.5
+
+Accepted. The Git checkpoint covers the common extraction foundation
+and the HTML extractors through release notes (5.5.5.7.1–5.5.5.7.5).
+
+The [release-note handler](../../airflow/include/repository_intelligence/retrieval_html_release_notes.py)
+uses the [shared HTML traversal](../../airflow/include/repository_intelligence/retrieval_html.py),
+block renderer, and chunk builder. Include the handler and shared code
+in the `release-notes-html-v4` implementation manifest. The existing
+storage interface persists subject release, subject date, and typed
+reference evidence without a schema change.
+
+### Identity, boundaries, and coverage
+
+The documentation release remains part of the source identity. Extract
+the subject only from an explicit release heading. Accept observed
+historical four-part versions and headings with a comma before the
+parenthesized date. Explicit valid ISO dates and English month-day-year
+dates normalize to ISO. A partial, invalid, or ambiguous date remains
+unset and gets a diagnostic. An ambiguous subject boundary resets
+subject context and retains the heading and its contents.
+
+Release and category units provide context. Category detection uses
+recognized labels and spelling variants, including the observed
+`Docs only changes` and `Deprecations & Removals`. Retain the original
+label and its category ancestry. Direct list items under a release or
+category get independent units. A titled change owns its supporting
+paragraphs, nested lists, code, and admonitions. Unheaded prose and
+resource sections remain searchable as overview material. The common
+renderer splits oversized direct items at safe child boundaries and
+retains the compound display block. A structural key distinguishes
+unanchored entries even when they share text and cite the same
+verified ancestor fragment.
+
+GitHub links with explicit issue or pull routes supply the repository
+and kind. Text with an explicit issue or PR label supplies the kind.
+Bare `#number` references remain untyped. Record the originating block,
+source locator, and observed reference evidence. Code blocks retain
+their exact literals and do not contribute GitHub mentions from code
+comments. The scanner recognizes contiguous numeric references in
+authored text. It does not reconstruct a number deliberately split
+across markup. Inline code and other technical literals still use the
+common projections.
+
+### Effective corpus verification
+
+Select `document_path = 'release_notes'` using the effective snapshot
+CTE and HTML revision join above. Load stored HTML with a read-only
+transaction and extract in memory. For each page, compare canonical
+storage rows on two runs. Counts below are observations per documentation
+source. Change entries include direct items and titled changes. Chunks
+also include overview and surrounding narrative. Citation fallbacks
+count expected unanchored list entries whose ancestor fragment is used.
+
+| Documentation release | Pages | Subject releases | Categories | Direct entries | Titled changes | GitHub occurrences | Chunks | Citation fallbacks |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2.10.5 | 1 | 72 | 304 | 7,858 | 236 | 6,166 | 8,130 | 7,858 |
+| 2.11.0 | 1 | 73 | 309 | 7,879 | 240 | 6,198 | 8,155 | 7,879 |
+| 3.0.6 | 1 | 35 | 153 | 2,515 | 84 | 2,854 | 2,618 | 2,515 |
+| 3.1.7 | 1 | 43 | 184 | 3,082 | 107 | 3,659 | 3,214 | 3,082 |
+| 3.2.1 | 1 | 46 | 198 | 3,471 | 134 | 4,199 | 3,630 | 3,471 |
+| 3.3.1 | 1 | 50 | 214 | 4,198 | 147 | 5,124 | 4,370 | 4,198 |
+| 3.4.0 | 1 | 52 | 223 | 4,945 | 179 | 5,926 | 5,149 | 4,945 |
+| 3.4.1 | 1 | 53 | 227 | 5,111 | 179 | 6,099 | 5,315 | 5,111 |
+
+All eight pages had zero duplicate anchors, ambiguous subject releases,
+unsupported structures, and unexplained coverage candidates in the
+extracted scope. The 2.10.5 bug-fix entries under `Significant Changes`
+inherit both category levels. The 3.4.1 notes have a direct bug-fix
+category with 101 entries. The 3.4.1 documentation also preserves the
+3.4.0 subject and November 6 date for the titled “Task Loops” change,
+its admonition, and its four bare GitHub numbers.
+
+The corpus contains 40,365 change observations. Comparing the tuple of
+subject release, category trail, title, and exact ordered local block
+text produced 11,220 distinct text keys, of which 11,050 occur in
+more than one documentation source. “Task Loops” is one exact repeat
+between the 3.4.0 and 3.4.1 documentation. This comparison measures
+repeated authored text. It does not give a count of distinct software
+changes, and equivalent changes can be reworded or split. In retrieval
+evaluation, group repeated historical observations as evidence of the
+same documented change where the evidence supports that grouping. Count
+distinct software changes only when independently established.
+
+The volume of release-note chunks may dominate mixed-source results.
+During retrieval implementation and evaluation, measure source-type
+concentration and repeated historical hits. Use those findings to decide
+whether source-type-aware ranking or result diversification is warranted.
+
+### Exploratory recurring-problem reference overlap
+
+Compare extracted numeric references with the Apache Airflow issue
+and pull request numbers listed under investigations 14–18 in the
+[recurring problems report](recurring-problems.md). For explicitly
+linked references, consider only the Apache Airflow repository.
+The following overlaps are all bare numbers in the release notes.
+The associated kind in the recurring-problems report does not change
+the extractor's untyped evidence.
+
+| Family | Bare reference | Subject release | Documentation releases with the observation |
+|---|---|---|---|
+| Transaction reconnect | `#61943`, FAB auth manager and PendingRollbackError | 3.2.0 | 3.2.1, 3.3.1, 3.4.0, 3.4.1 |
+| Transaction reconnect | `#70961`, trigger cleanup batching | 3.4.0 | 3.4.0, 3.4.1 |
+| Transaction reconnect | `#75096`, caller-provided trigger cleanup session | 3.4.0 | 3.4.0, 3.4.1 |
+| Serialization and downgrade | `#65688`, scheduler crash on downgrade | 3.2.2 | 3.3.1, 3.4.0, 3.4.1 |
+| DAG version inflation | `#63871`, callable template-field serialization | 3.2.2 | 3.3.1, 3.4.0, 3.4.1 |
+
+The listed missing-log-hostname and execution-timeout reference
+numbers had no overlap. This check is limited to exact listed
+numbers. It did not test other terms, linked PR lineage, or whether
+a change resolved a reported problem.
+
+### Reproduce validation
+
+From `airflow`, run `python -B -m pytest -p no:cacheprovider -q
+tests/test_retrieval_html_release_notes.py` for the synthetic fixtures.
+For the combined run, use the isolated PostgreSQL 16 procedure and
+include the release-note, Python API, configuration, narrative,
+chunking, storage, synchronizer, checkpoint, GitHub retry, and pagination
+test files. All 200 tests passed. The PostgreSQL fixture verified the
+source release and distinct subject release, subject date, ancestor
+citation, GitHub link kind, and inherited context after sealing.
+No live storage writes, publication, OpenAPI extraction, or whole-corpus
+HTML audit were performed.

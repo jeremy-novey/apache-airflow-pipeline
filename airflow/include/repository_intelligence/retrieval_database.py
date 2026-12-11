@@ -1,10 +1,9 @@
 """Transactional storage for retrieval outputs. Extraction happens outside this module."""
 
 from contextlib import closing, contextmanager
-from hashlib import sha256
-import json
-
 from psycopg2.extras import Json
+
+from .retrieval_identity import digest_json, extraction_implementation_digest, extraction_profile_inputs
 
 
 ACQUISITION_LOCK = 741001
@@ -38,19 +37,6 @@ HTML_AUDIT_FIELDS = {
 }
 
 
-def digest_json(value):
-    """Hash the canonical, versioned JSON representation used by storage."""
-    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
-    return sha256(encoded.encode("utf-8")).hexdigest()
-
-
-def extraction_implementation_digest(files):
-    """Hash a caller-owned manifest of stable relative paths to implementation bytes."""
-    if not files:
-        raise ValueError("An explicit extraction implementation manifest is required")
-    return digest_json({path: sha256(content).hexdigest() for path, content in files.items()})
-
-
 class RetrievalDatabase:
     """Use a DB-API connection factory, such as PostgresHook.get_conn."""
 
@@ -65,11 +51,7 @@ class RetrievalDatabase:
                 yield cursor
 
     def register_extraction_profile(self, kind, algorithm_version, parser, parser_version, config, files):
-        values = {
-            "kind": kind, "algorithm_version": algorithm_version, "parser": parser,
-            "parser_version": parser_version, "config": config,
-            "implementation_digest": extraction_implementation_digest(files),
-        }
+        values = extraction_profile_inputs(kind, algorithm_version, parser, parser_version, config, files)
         return self._register_profile("extraction_profile", values)
 
     def register_search_profile(self, text_config, settings):

@@ -178,7 +178,16 @@ version-aware evidence source suitable for documentation gap analysis.
 4. 5.5.5.4 — Design OpenAPI extraction. Complete and approved.
 5. 5.5.5.5 — Finalize retrieval provenance. Complete and approved.
 6. 5.5.5.6 — Design and implement retrieval storage. Deployed and validated.
-7. 5.5.5.7 — Implement deterministic chunk generation. Next.
+7. 5.5.5.7 — Implement deterministic chunk generation. In progress.
+   - 5.5.5.7.1 — Common extraction contract and deterministic chunk builder.
+     Complete and accepted.
+   - 5.5.5.7.2 — Narrative HTML extraction. Complete and accepted.
+   - 5.5.5.7.3 — Configuration reference extraction. Complete and accepted.
+   - 5.5.5.7.4 — Python API extraction. Complete and accepted.
+   - 5.5.5.7.5 — Release-note extraction. Complete and accepted.
+   - 5.5.5.7.6 — OpenAPI operation extraction. Next.
+   - Remaining work also includes revision generation and the full effective
+     HTML audit before initial publication.
 8. Implement PostgreSQL full-text search.
 9. Evaluate technical identifier and exact error-message matching.
 10. Implement version-aware retrieval queries.

@@ -11,7 +11,7 @@ Last updated: December 11, 2026
 | Completed milestone | 5.5.4 — Documentation storage and metadata |
 | Current milestone | 5.5.5 — Searchable documentation retrieval |
 | Completed steps | 5.5.5.1 through 5.5.5.6 — Corpus inspection, extraction designs, provenance, and deployed retrieval storage |
-| Next objective | 5.5.5.7 — Implement deterministic chunk generation |
+| Next objective | 5.5.5.7.6 — OpenAPI extraction |
 | Target repository | `apache/airflow` |
 | Repository ID | 33884891 |
 
@@ -634,8 +634,11 @@ The [retrieval report](reports/documentation-retrieval.md) records the
 approved extraction and provenance contracts, deployed storage, and
 validation. The controlled acquisition selected Airflow 3.4.1 run 34
 with 240 observed URLs. Retrieval remains pending for all releases
-until validated generations are available. Step 5.5.5.7 implements
-deterministic chunk generation.
+until validated generations are available. Steps 5.5.5.7.1 through
+5.5.5.7.5 are accepted. Release-note extraction separates subject
+release from documentation release and was validated on all eight
+stored release-note pages and in isolated PostgreSQL. Step 5.5.5.7.6
+is next.
 
 ## 16. Open implementation decisions
 

@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 import os
@@ -13,13 +14,22 @@ import psycopg2
 from psycopg2.errors import CheckViolation, ForeignKeyViolation
 import pytest
 
+from include.repository_intelligence.documentation_database import DocumentationDatabase
+from include.repository_intelligence.retrieval_chunking import (
+    DEFAULT_POLICY, build_extraction, extraction_fingerprint,
+)
 from include.repository_intelligence.retrieval_database import (
     ACQUISITION_LOCK,
     HTML_AUDIT_FIELDS,
     RetrievalDatabase,
     extraction_implementation_digest,
 )
-from include.repository_intelligence.documentation_database import DocumentationDatabase
+from include.repository_intelligence.retrieval_extraction import (
+    Attribution, Block, BlockKind, BlockSlice, CoverageDiagnostic, CoverageOutcome,
+    LiteralProjection, LogicalUnit, SourceIdentity, SourceKind, SourceLocator, SourceRevision,
+    TextRange, UnitKind,
+)
+from include.repository_intelligence.retrieval_html import extract_narrative_html, html_profile
 
 
 COMMIT = "a" * 40
@@ -534,3 +544,133 @@ def test_replay_preserves_published_data_and_installation_marker(db, ready):
         cursor.execute((SCHEMAS / "documentation_retrieval_schema.sql").read_text(encoding="utf-8"))
     assert query(db, "SELECT * FROM retrieval_schema_installation") == marker
     assert query(db, "SELECT * FROM retrieval_publication") == before
+
+
+def test_common_chunk_bundle_seals_and_matches_postgresql_lengths(db, case):
+    source = SourceIdentity(SourceKind.HTML, case["package"], "1.0", "z")
+    files = {"fixture.py": b"chunk contract"}
+    profile = db.register_extraction_profile("html", "test", "fixture", "1",
+                                             DEFAULT_POLICY.profile_config(), files)
+    fingerprint = extraction_fingerprint("html", "test", "fixture", "1", {}, files)
+    assert query(db, "SELECT fingerprint FROM retrieval_extraction_profile WHERE id = %s", (profile,)) == [
+        (fingerprint,)
+    ]
+    revision = SourceRevision(source, case["docs"][0][2], fingerprint)
+    heading = Block(BlockKind.PARAGRAPH, SourceLocator("/h"), "Na\u0308me 🧪", "Na\u0308me 🧪", local=False)
+    parent = LogicalUnit(source.logical_key(UnitKind.NARRATIVE, semantic=("parent",)), UnitKind.NARRATIVE,
+                         "Parent", SourceLocator("/parent"), (heading,), searchable=False)
+    code_text = "界" * 3000 + "\nERROR: 🧪\n" + "a" * 3000 + "\n"
+    code = Block(BlockKind.CODE, SourceLocator("/c"), code_text, {"code": code_text})
+    child = LogicalUnit(
+        source.logical_key(UnitKind.NARRATIVE, semantic=("child",)), UnitKind.NARRATIVE,
+        "Child", SourceLocator("/child"), (code,), parent_key=parent.key,
+        context=(BlockSlice(parent.ref(heading), TextRange(0, len(heading.search_text)), Attribution.INHERITED),),
+    )
+    child = replace(child, literals=(LiteralProjection(child.ref(code), SourceLocator("/error"), "ERROR: 🧪"),))
+    coverage = (CoverageDiagnostic(SourceLocator("/"), "fixture", CoverageOutcome.EXTRACTED, True),)
+    result = build_extraction(revision, (parent, child), coverage)
+    assert len(result.chunks) == 2
+    with db.extraction_worker(profile, "html", revision.revision_id, COMMIT, False) as worker:
+        extraction = db.complete_extraction(worker, result.to_storage_rows())
+    rows = query(db, """SELECT indexed_text,local_length,indexed_length FROM retrieval_chunk
+        WHERE extraction_id=%s ORDER BY ordinal""", (extraction,))
+    assert rows == [(chunk.indexed_text, chunk.local_length, chunk.indexed_length) for chunk in result.chunks]
+    assert query(db, "SELECT literal_text FROM retrieval_literal WHERE extraction_id=%s", (extraction,)) == [
+        ("ERROR: 🧪",)
+    ]
+
+
+def test_narrative_html_bundle_seals_and_preserves_attribution(db, case):
+    inputs, fingerprint = html_profile({"fixture.py": b"narrative HTML contract"})
+    profile = db.register_extraction_profile(**inputs)
+    source = SourceIdentity(SourceKind.HTML, case["package"], "1.0", "z")
+    revision = SourceRevision(source, case["docs"][0][2], fingerprint)
+    result = extract_narrative_html(
+        revision, '<section id="guide"><h1>Guide</h1><section id="example"><h2>Example</h2>'
+        '<p>Run <code>EXACT_NAME</code>.</p><pre>  ERROR\n</pre></section></section>', title="Fixture",
+    )
+    with db.extraction_worker(profile, "html", revision.revision_id, COMMIT, False) as worker:
+        extraction = db.complete_extraction(worker, result.to_storage_rows())
+    assert query(db, """SELECT c.indexed_text, u.anchor FROM retrieval_chunk c
+        JOIN retrieval_unit u ON u.id=c.unit_id WHERE c.extraction_id=%s""", (extraction,)) == [
+        ("Guide\nExample\nRun EXACT_NAME.\n  ERROR\n", "example"),
+    ]
+    assert query(db, """SELECT value,attribution FROM retrieval_identifier
+        WHERE extraction_id=%s""", (extraction,)) == [("EXACT_NAME", "local")]
+
+
+def test_configuration_bundle_seals_with_scoped_keys_and_field_occurrences(db, case):
+    inputs, fingerprint = html_profile({"fixture.py": b"configuration contract"})
+    profile = db.register_extraction_profile(**inputs)
+    source = SourceIdentity(SourceKind.HTML, case["package"], "1.0", "configurations-ref")
+    revision = SourceRevision(source, case["docs"][0][2], fingerprint)
+    result = extract_narrative_html(
+        revision, '<section id="group"><h3>[logging]</h3><section id="remote">'
+        '<span id="config-logging-remote"></span><h4>remote</h4><dl class="field-list">'
+        '<dt>Default :</dt><dd></dd><dt>Environment Variable :</dt>'
+        '<dd><code>AIRFLOW__LOGGING__REMOTE</code></dd></dl></section></section>',
+        title="Configuration Reference",
+    )
+    with db.extraction_worker(profile, "html", revision.revision_id, COMMIT, False) as worker:
+        extraction = db.complete_extraction(worker, result.to_storage_rows())
+    rows = query(db, """SELECT i.kind,i.value,i.context_key,i.attribution,i.block_id IS NOT NULL
+        FROM retrieval_identifier i WHERE i.extraction_id=%s ORDER BY i.ordinal""", (extraction,))
+    assert rows == [
+        ("configuration_key", "remote", "logging", "local", True),
+        ("environment_variable", "AIRFLOW__LOGGING__REMOTE", "", "local", True),
+    ]
+    row, = query(db, """SELECT u.anchor,u.aliases,u.metadata->'fields'->0->'values'->0->>'state',
+            p.searchable,c.indexed_text
+        FROM retrieval_chunk c JOIN retrieval_unit u ON u.id=c.unit_id
+        JOIN retrieval_unit p ON p.id=u.parent_id WHERE c.extraction_id=%s""", (extraction,))
+    assert row[:4] == ("remote", ["config-logging-remote"], "empty", False)
+    assert row[4].startswith("[logging]\nremote\n")
+
+
+def test_python_api_bundle_seals_with_shared_body_and_symbol_attribution(db, case):
+    inputs, fingerprint = html_profile({"fixture.py": b"Python API contract"})
+    profile = db.register_extraction_profile(**inputs)
+    source = SourceIdentity(SourceKind.HTML, case["package"], "1.0", "_api/example/index")
+    revision = SourceRevision(source, case["docs"][0][2], fingerprint)
+    result = extract_narrative_html(
+        revision, '<section id="module-example"><h1>example</h1><dl class="py function">'
+        '<dt id="example.first"><span class="sig-name">first</span>()</dt>'
+        '<dt id="example.second"><span class="sig-name">second</span>()</dt>'
+        '<dd><p>One <code>EXACT</code> description.</p></dd></dl></section>',
+        title="Example module",
+    )
+    with db.extraction_worker(profile, "html", revision.revision_id, COMMIT, False) as worker:
+        extraction = db.complete_extraction(worker, result.to_storage_rows())
+    shared = query(db, """SELECT u.title,b.local_text FROM retrieval_shared_body s
+        JOIN retrieval_unit u ON u.id=s.symbol_id JOIN retrieval_block b ON b.id=s.block_id
+        WHERE s.extraction_id=%s ORDER BY u.title""", (extraction,))
+    assert shared == [("example.first", "One EXACT description."), ("example.second", "One EXACT description.")]
+    assert query(db, """SELECT count(*) FROM retrieval_block
+        WHERE extraction_id=%s AND local_text='One EXACT description.'""", (extraction,)) == [(1,)]
+    assert query(db, """SELECT count(*) FROM retrieval_identifier
+        WHERE extraction_id=%s AND value='EXACT' AND attribution='shared'""", (extraction,)) == [(2,)]
+
+
+def test_release_note_bundle_seals_with_subject_metadata_and_reference(db, case):
+    inputs, fingerprint = html_profile({"fixture.py": b"release-note contract"})
+    profile = db.register_extraction_profile(**inputs)
+    source = SourceIdentity(SourceKind.HTML, case["package"], "1.0", "release_notes")
+    report = extract_narrative_html(
+        SourceRevision(source, case["docs"][0][2], fingerprint),
+        '<section id="release"><h2>Airflow 0.9.0 (2026-01-01)</h2>'
+        '<section id="fixes"><h3>Bug Fixes</h3><ul><li>Fix <code>token</code> '
+        '<a href="https://github.com/apache/airflow/pull/123">#123</a>.</li></ul></section></section>',
+        title="Release Notes",
+    )
+    with db.extraction_worker(profile, "html", report.revision.revision_id, COMMIT, False) as worker:
+        extraction = db.complete_extraction(worker, report.to_storage_rows())
+    assert query(db, """SELECT v.version,u.subject_release,u.subject_date::text,u.anchor,
+        u.metadata->'github_references'->0->>'kind',c.indexed_text
+        FROM retrieval_chunk c JOIN retrieval_unit u ON u.id=c.unit_id
+        JOIN retrieval_extraction e ON e.id=c.extraction_id
+        JOIN documentation_revisions r ON r.id=e.html_revision_id
+        JOIN documentation_versions v ON v.id=r.version_id
+        WHERE c.extraction_id=%s""", (extraction,)) == [
+        ("1.0", "0.9.0", "2026-01-01", "fixes", "pull_request",
+         "Airflow 0.9.0 (2026-01-01)\nBug Fixes\nFix token #123."),
+    ]
