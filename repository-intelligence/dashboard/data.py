@@ -77,3 +77,18 @@ def releases():
 
 def lookup(query, version, source_type, limit):
     return search(RetrievalDatabase(connect), query, version=version, source_type=source_type, limit=limit)
+
+
+def github_evidence(numbers, comments):
+    """Fetch only records belonging to the selected Airflow investigation."""
+    with closing(connect()) as conn, conn.cursor() as cur:
+        cur.execute("""
+            SELECT issue_number, title, body, html_url FROM analytics.issue_summary
+            WHERE repository_id=33884891 AND issue_number=ANY(%s)
+        """, (numbers,))
+        issues = {n: (title, body, url) for n, title, body, url in cur}
+        cur.execute("""
+            SELECT id, issue_number, body, html_url FROM public.comments
+            WHERE repository_id=33884891 AND issue_number=ANY(%s) AND id=ANY(%s)
+        """, (numbers, comments))
+        return issues, {i: (n, body, url) for i, n, body, url in cur}

@@ -8,13 +8,15 @@ Last updated: December 12, 2026
 |---|---|
 | Branch | `repository-intelligence` |
 | Completed milestone | 5.5.4 — Documentation storage and metadata |
-| Current milestone | 5.5.5 — Searchable documentation retrieval |
+| Current focus | 5.8 — Portfolio presentation |
 | Completed steps | Through 5.5.5.10 — Documentation search accepted |
-| Dashboard | All four pages passed initial visual inspection |
+| Dashboard | All four pages and local RAG passed initial visual inspection |
 | Next portfolio objective | Prepare the Mintlify walkthrough using clearly labeled candidate findings |
 | Target repository | `apache/airflow` |
 | Repository ID | 33884891 |
 
+Use the [local Ollama setup](README.md#run-local-ai-assisted-analysis)
+and [validation report](reports/local-rag.md) for the walkthrough.
 The five AI-assisted gap assessments await human validation. Start with
 transaction reconnect failures when reviewing the evidence. Reuse existing
 checks unless the relevant implementation, data or environment changes.

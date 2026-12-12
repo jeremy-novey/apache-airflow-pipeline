@@ -69,8 +69,7 @@ Open **Documentation Gaps** directly or select **View gap investigation**
 on a recurring family. [Review notes](dashboard/assessments.json) preserve
 the AI-assisted assessments and selected chunk IDs. All four pages passed
 initial visual inspection. Human validation of the findings remains pending.
-Expand the reviewed
-passages or rerun a query against current publications. Search results
+Expand the reviewed passages or rerun a query against current publications. Search results
 do not change the assessments.
 
 The launcher transfers the existing Airflow connection into container
@@ -84,6 +83,36 @@ container when finished.
 docker exec ri-dashboard python test_dashboard.py
 docker stop ri-dashboard
 ```
+
+## Run local AI-assisted analysis
+
+Install Ollama on Windows and start the desktop application. Keep the
+listener on loopback. If the desktop application is inactive, run
+`ollama serve` in a separate terminal. Check the installed models and
+download the default model only if it is missing.
+
+```powershell
+ollama list
+ollama pull qwen3:1.7b
+Invoke-RestMethod http://localhost:11434/api/tags
+```
+
+With the dashboard running, verify Docker Desktop connectivity without
+publishing another port.
+
+```powershell
+docker exec ri-dashboard python -c "import urllib.request; print(urllib.request.urlopen('http://host.docker.internal:11434/api/tags', timeout=5).status)"
+```
+
+In **Documentation Gaps**, select **Transaction reconnect failures** and
+release **3.4.1**. Expand **Evidence supplied to the model**, then click
+**Analyze Evidence**. Compare the generated findings with the stored review.
+Check issue versions and configuration names against the sources before
+using a claim. [Local settings](dashboard/ollama.json) control inference.
+See the [evidence and timing report](reports/local-rag.md) for limitations.
+
+Run `docker exec ri-dashboard python test_analysis.py` for the dashboard
+checks without inference. Append `--live` to request one local assessment.
 
 ## Search documentation
 

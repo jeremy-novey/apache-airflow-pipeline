@@ -42,10 +42,11 @@ for traceability. The order below governs the next work across milestones.
 
 - Branch: `repository-intelligence`
 - Completed through milestone 5.5.4.
-- Current milestone: 5.5.5 — Searchable documentation retrieval.
+- Current focus: 5.8 — Portfolio presentation.
 - Steps 5.5.5.1 through 5.5.5.6 are complete. Retrieval storage is deployed
   and validated. Publication and search (through 5.5.5.10) are accepted.
-- All four dashboard pages passed initial visual inspection. The five
+- All four dashboard pages and local AI-assisted analysis passed initial
+  visual inspection. The five
   [AI-assisted assessments](dashboard/assessments.json) await human validation.
   Prioritize the portfolio walkthrough ahead of formal retrieval evaluation
   (5.5.5 steps 11–14).
@@ -308,7 +309,9 @@ Expected capabilities:
 
 ### 5.5.7 — Assess documentation adequacy
 
-Initial AI-assisted assessments are available in Documentation Gaps.
+Documentation Gaps now compares initial assessments with on-demand
+[local retrieval-augmented generation](reports/local-rag.md). Human
+validation of candidate findings remains a separate step (5.5.8).
 
 Evaluate whether retrieved documentation adequately addresses the
 associated problem.
@@ -464,8 +467,9 @@ from findings that require human validation.
 
 The [local Streamlit dashboard](README.md#local-dashboard) presents repository
 health, five reviewed problem families, published documentation search
-and candidate documentation gaps.
-Mintlify presentation remains planned.
+and candidate documentation gaps with local inference. Next, prepare the
+Mintlify walkthrough showing how to trace an assessment back to an issue
+and a versioned passage, including an example of a model error.
 
 Objective:
 

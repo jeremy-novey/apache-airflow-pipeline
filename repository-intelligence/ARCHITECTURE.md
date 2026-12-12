@@ -1037,6 +1037,18 @@ comment references, release-specific queries and selected chunk IDs.
 The dashboard checks those IDs against live results and flags missing
 matches. Live searches do not classify gaps. Human validation is pending.
 
+On **Analyze Evidence**, the dashboard sends the selected evidence to
+native Ollama through Docker Desktop. PostgreSQL supplies the records and
+ranks passages. The model only drafts an assessment. The dashboard keeps
+the preliminary assessment out of the prompt and displays it alongside
+the response. No model output is written back to PostgreSQL.
+
+The client separates system instructions from untrusted JSON evidence,
+disables proxies and redirects, and provides no model tools. It checks
+the response structure and evidence identifiers before rendering.
+These controls leave factual and causal interpretation to human review.
+See [local RAG validation](reports/local-rag.md) for selection and limits.
+
 ### 15.1 Evidence model
 
 A documentation gap assessment should connect:
