@@ -24,8 +24,7 @@ The platform should demonstrate capabilities in:
 
 ## Portfolio delivery order
 
-Prioritize a working local demonstration. Keep existing milestone numbers
-for traceability. The order below governs the next work across milestones.
+The portfolio follows this delivery sequence across milestones.
 
 1. Complete initial publication (5.5.5.7.10). All eight releases are ready.
 2. Deliver one search workflow (5.5.5.8–10) with PostgreSQL full-text
@@ -35,21 +34,20 @@ for traceability. The order below governs the next work across milestones.
 4. Demonstrate a potential documentation gap (5.5–5.6) using linked issue
    evidence and exact-release documentation. Distinguish missing coverage,
    retrieval failure and inconclusive evidence.
-5. Prepare a Mintlify walkthrough (5.8) with screenshots, architecture
+5. Prepare a Mintlify walkthrough (6.1) with screenshots, architecture
    decisions, reproducible results and limitations.
 
 ## Current status
 
 - Branch: `repository-intelligence`
 - Completed through milestone 5.5.4.
-- Current focus: 5.8 — Portfolio presentation.
+- Milestone 6.1 is complete locally. Publication requires separate approval.
 - Steps 5.5.5.1 through 5.5.5.6 are complete. Retrieval storage is deployed
   and validated. Publication and search (through 5.5.5.10) are accepted.
 - All four dashboard pages and local AI-assisted analysis passed initial
   visual inspection. The five
   [AI-assisted assessments](dashboard/assessments.json) await human validation.
-  Prioritize the portfolio walkthrough ahead of formal retrieval evaluation
-  (5.5.5 steps 11–14).
+  Formal retrieval evaluation (5.5.5 steps 11–14) remains deferred.
 - Development environment: local Airflow and PostgreSQL.
 - External AI dependencies: none.
 
@@ -65,7 +63,8 @@ for traceability. The order below governs the next work across milestones.
 | 5.5 | Documentation gap detection | In progress |
 | 5.6 | Documentation opportunity prioritization | Planned |
 | 5.7 | Automated analytical reporting | Planned |
-| 5.8 | Visualization and portfolio presentation | Local dashboard inspected, Mintlify walkthrough planned |
+| 5.8 | Visualization and portfolio presentation | Dashboard inspected. Site delivered in 6.1 |
+| 6.1 | Repository Intelligence portfolio presentation | Complete locally. Awaiting publication approval |
 
 ## Completed capabilities
 
@@ -467,9 +466,8 @@ from findings that require human validation.
 
 The [local Streamlit dashboard](README.md#local-dashboard) presents repository
 health, five reviewed problem families, published documentation search
-and candidate documentation gaps with local inference. Next, prepare the
-Mintlify walkthrough showing how to trace an assessment back to an issue
-and a versioned passage, including an example of a model error.
+and candidate documentation gaps with local inference. Milestone 6.1
+carries the evidence walkthrough into Mintlify.
 
 Objective:
 
@@ -498,6 +496,16 @@ project.
 
 The portfolio should demonstrate engineering reasoning and analytical
 capability rather than simply display generated charts or AI output.
+
+## Milestone 6.1 — Repository Intelligence portfolio presentation
+
+The initial nine-page section uses a separate project tab and preserves
+Space Weather as the first destination. The reconnect case study includes
+captured release comparisons and a local model citation error.
+
+- Five [approved screenshots](PORTFOLIO-ASSETS.md) are integrated. The optional recording is deferred.
+- Visual review, Mintlify validation, strict build and link checks passed.
+- Review the pre-existing site accessibility findings in [HANDOFF.md](HANDOFF.md#15-immediate-next-objective) before publication.
 
 ## Cross-cutting engineering backlog
 

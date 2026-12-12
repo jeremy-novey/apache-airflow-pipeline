@@ -1,0 +1,52 @@
+---
+title: "Recurring problems"
+description: "How repeated exception messages and symptom descriptions led to five focused investigations."
+---
+
+The December 10, 2026 recurring problem analysis examined 3,725 GitHub
+issues, including 1,907 bug reports. Only **one of the 139 issues** flagged
+by the combined rules carried an explicit documentation label.
+
+## How the rules found candidates
+
+| Method | Observed evidence | Distinct issues |
+| --- | --- | ---: |
+| Exception extraction | 924 exception occurrences | 536 |
+| Recurring signatures | 46 repeated error signatures | 107 |
+| Symptom rules | 6 groups of related descriptions | 32 |
+| Combined recurring candidates | Union of the last two groups | 139 |
+
+A traceback can repeat several times in one issue. The analysis groups
+message variants, then counts distinct issues. Symptom rules add reports
+that describe a failure without a matching recurring exception.
+
+<Accordion title="Why the exception class alone can mislead">
+  The signature `transaction_reconnect_failure` grouped 16 occurrences
+  across seven issues and three message variants. A second signature,
+  `session_rollback_after_exception`, covered three issues where a session
+  had already rolled back after an earlier failure. Both can raise
+  `PendingRollbackError`. Combining them would hide a diagnostic distinction.
+</Accordion>
+
+## Five families selected for investigation
+
+The fixed review set contains 34 primary issues. The five families combine
+exception and symptom evidence. They are a selection for investigation,
+not a ranking of incident frequency.
+
+| Family | Issues | Representative report |
+| --- | ---: | --- |
+| Execution timeout enforcement | 13 | [Deferred sensor timing, #62516](https://github.com/apache/airflow/issues/62516) |
+| Missing log hostname | 8 | [Empty host in a log URL, #42136](https://github.com/apache/airflow/issues/42136) |
+| Transaction reconnect failures | 7 | [API server error, #61761](https://github.com/apache/airflow/issues/61761) |
+| Serialization and downgrade failures | 3 | [Rollback compatibility, #68317](https://github.com/apache/airflow/issues/68317) |
+| DAG version inflation | 3 | [ZIP archive inspection, #73739](https://github.com/apache/airflow/issues/73739) |
+
+<Accordion title="What a comment added to the log investigation">
+  In [the discussion on #42136](https://github.com/apache/airflow/issues/42136#issuecomment-3352789549),
+  a contributor explained that a downstream task in one example never ran.
+  A missing host could be a consequence of that earlier event. The useful
+  first question for a troubleshooting guide is whether the attempt started.
+</Accordion>
+
+The next step is to [compare one family with versioned guidance](/repository-intelligence/documentation-gaps).

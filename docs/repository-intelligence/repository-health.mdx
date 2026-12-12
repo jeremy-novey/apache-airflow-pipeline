@@ -1,0 +1,55 @@
+---
+title: "Repository health"
+description: "Explore development activity, the open backlog and time to closure in Apache Airflow."
+---
+
+On December 10, 2026, the health analysis covered **3,721 issues**.
+Documentation issues closed as completed had a median lifetime of
+**49.1 days**, compared with **20.4 days** for bugs.
+
+## How long did completed issues stay open?
+
+| Label | Completed issues | Median days | 90th percentile days |
+| --- | ---: | ---: | ---: |
+| Documentation | 125 | 49.1 | 1,005.4 |
+| Bug | 1,342 | 20.4 | 324.7 |
+
+The median suggests a question for the team. Which documentation requests
+spend the longest time waiting for clarification or review? The data cannot
+separate those delays from differences in scope or priority. An issue can
+carry multiple labels, and closure alone does not establish a released fix.
+
+<Accordion title="How to interpret the backlog">
+  Of 885 open issues, 148 were 180–364 days old, 149 were one to two years
+  old and 113 were at least two years old. Together, 410 issues (46.3%)
+  had been open for at least 180 days. Age alone says little about severity.
+</Accordion>
+
+## Activity over eleven complete months
+
+From January through November 2026, the dataset recorded 2,158 issues
+opened and 2,580 closed. The difference of 422 does not measure backlog
+reduction because the analysis did not reconstruct reopenings.
+
+| Period | Merged PRs | Documentation-related merges | Share |
+| --- | ---: | ---: | ---: |
+| January | 747 | 100 | 13.4% |
+| June | 832 | 152 | 18.3% |
+| November | 1,040 | 213 | 20.5% |
+| All eleven months | 11,070 | 1,926 | 17.4% |
+
+These are selected months and the full-period total. A documentation label
+can cover a code change that also updates a guide.
+
+## What labels leave out
+
+Of 3,558 issues without documentation labels, 589 mentioned terms such
+as “docs” or “undocumented” in their title or description. A reference
+might simply link to a guide. The [recurring problem analysis](/repository-intelligence/recurring-problems)
+looks instead for repeated technical symptoms.
+
+<Note>
+  The historical sync selected resources by update time starting December 10,
+  2025. Older unchanged records may be absent. The health and recurring
+  problem reports used separate extracts. Neither count is a live repository total.
+</Note>

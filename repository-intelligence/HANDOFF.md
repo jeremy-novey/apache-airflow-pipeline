@@ -8,10 +8,10 @@ Last updated: December 12, 2026
 |---|---|
 | Branch | `repository-intelligence` |
 | Completed milestone | 5.5.4 — Documentation storage and metadata |
-| Current focus | 5.8 — Portfolio presentation |
+| Portfolio milestone | 6.1 complete locally, unpublished |
 | Completed steps | Through 5.5.5.10 — Documentation search accepted |
 | Dashboard | All four pages and local RAG passed initial visual inspection |
-| Next portfolio objective | Prepare the Mintlify walkthrough using clearly labeled candidate findings |
+| Next portfolio objective | Review site-wide accessibility findings and obtain explicit release approval |
 | Target repository | `apache/airflow` |
 | Repository ID | 33884891 |
 
@@ -628,6 +628,29 @@ Do not assume that every problem family represents a
 documentation gap.
 
 ## 15. Immediate next objective
+
+The nine pages in `docs/repository-intelligence/` passed visual review.
+The [asset manifest](PORTFOLIO-ASSETS.md) records five approved screenshots.
+The optional recording is deferred. Initialize fnm in PowerShell and select
+Node v26.14.0 for Mintlify. From `docs/`, `mint validate --build` and
+`mint broken-links` passed. Both tabs served all 19 routes. All six screenshot
+placements use native zoom and serve the original PNGs.
+
+`mint a11y` flagged two existing issues outside the new pages. The shared
+primary blue has 4.10:1 contrast on the light background, below the 4.5:1
+threshold for normal text. The DAG success image in
+`docs/development/first-dag.mdx` lacks alternative text. Changes to shared
+styling or Space Weather content need separate review. Obtain approval
+before pushing or deploying.
+
+The 19.84-second screenshot and the 20.16-second audited response
+come from separate runs using Airflow 3.4.1 documentation.
+Preserve the model's incorrect citation mappings as the audit example.
+
+The health report summary says closures exceeded openings in ten months,
+while its table shows eleven. The draft uses the reconciled totals of
+2,580 closures and 2,158 openings. Check the original extract before
+making a month-count claim.
 
 The [retrieval report](reports/documentation-retrieval.md) records the
 approved extraction and provenance contracts, deployed storage, and

@@ -52,6 +52,13 @@ releases. The local dashboard uses the accepted PostgreSQL search interface.
 See the [roadmap](ROADMAP.md) for milestone status and the
 [retrieval report](reports/documentation-retrieval.md) for evidence and decisions.
 
+## Portfolio presentation
+
+The [Mintlify overview](../docs/repository-intelligence/overview.mdx)
+opens the nine-page portfolio, reviewed locally and awaiting publication.
+The [asset manifest](PORTFOLIO-ASSETS.md)
+records the five integrated screenshots and deferred video instructions.
+
 ## Local dashboard
 
 With the Astro scheduler and application PostgreSQL running, start the

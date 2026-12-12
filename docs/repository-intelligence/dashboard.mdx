@@ -1,0 +1,64 @@
+---
+title: "Dashboard demonstration"
+description: "Follow a recurring problem through the four views of the local Streamlit application."
+---
+
+This walkthrough uses captured data. The [local dashboard](/repository-intelligence/run-locally)
+queries PostgreSQL and runs optional inference on the host.
+
+## Repository Health
+
+The December 12, 2026 dashboard snapshot contained **3,781 issues**, including
+**934 open issues**, **17,628 pull requests** and **2,940 documentation-related
+pull requests**. The last count includes PRs across states.
+
+<Frame caption="Monthly activity tracks new issues and pull requests. The bars count documentation-related merges.">
+  <img
+    src="/images/repository-intelligence/01-repository-health.png"
+    alt="Repository Health summary cards above a line chart of issues and pull requests opened each month and a bar chart of documentation merges."
+  />
+</Frame>
+
+The dashboard reads the synchronized dataset. The [historical analysis](/repository-intelligence/repository-health)
+uses an earlier snapshot and complete calendar months.
+
+## Recurring Problems
+
+Under **Execution timeout enforcement**, expand **View 13 GitHub issues**.
+Compare the titles and reported versions. For example,
+[#71514](https://github.com/apache/airflow/issues/71514) describes timeout
+behavior when a Kubernetes operator runs in deferrable mode. Choose
+**View gap investigation** to follow the same family into Documentation Gaps.
+
+<Frame caption="The timeout investigation groups 13 reports across several execution modes.">
+  <img
+    src="/images/repository-intelligence/02-recurring-problems.png"
+    alt="Execution timeout enforcement expanded to show GitHub issue numbers, titles, reported Airflow versions and issue states."
+  />
+</Frame>
+
+The [detection method](/repository-intelligence/recurring-problems) explains
+how a broad search became a fixed investigation set.
+
+## Documentation Search
+
+Search `AIRFLOW__LOGGING__REMOTE_LOGGING` in **3.4.1** with **All sources**
+and a result limit of **5**. The exact identifier match for
+[remote_logging](https://airflow.apache.org/docs/apache-airflow/3.4.1/configurations-ref.html#remote-logging)
+ranks first.
+Inspect the passage, match type and source rather than relying on the score alone.
+
+<Frame caption="This dashboard search returned five results in 49 ms. The timing applies to the pictured run.">
+  <img
+    src="/images/repository-intelligence/03-documentation-search.png"
+    alt="Airflow 3.4.1 search for AIRFLOW__LOGGING__REMOTE_LOGGING with the logging configuration reference ranked first as an exact identifier match."
+  />
+</Frame>
+
+## Documentation Gaps
+
+For the [transaction reconnect case study](/repository-intelligence/documentation-gaps),
+switch **Problem family** to **Transaction reconnect failures**. Read the preliminary assessment,
+then inspect the evidence JSON before selecting **Analyze Evidence**.
+The generated response appears beside the stored assessment. The reader
+can compare their sources and [check the model's claims](/repository-intelligence/local-rag).
