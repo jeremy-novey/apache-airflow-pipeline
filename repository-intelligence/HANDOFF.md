@@ -61,11 +61,11 @@ current database state.
 
 ### Repository root
 
-    C:\Users\xideapad\Documents\mintlify
+    .
 
 ### Airflow project directory
 
-    C:\Users\xideapad\Documents\mintlify\airflow
+    airflow/
 
 Run Astro CLI commands from the Airflow project directory.
 

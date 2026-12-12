@@ -76,15 +76,19 @@ The task also derives a geomagnetic storm classification from the planetary K-in
     ```
   </Step>
   <Step title="Configure credentials">
-    Add the database password and Airflow connection to the `.env` file.
+    In `airflow/.env`, replace the placeholders with a unique password
+    for the `spaceweather` role. Use the raw value for PostgreSQL and
+    percent-encode the same value in the Airflow connection URI.
 
     ```dotenv
-    POSTGRES_PASSWORD=localdevpassword
-    AIRFLOW_CONN_SPACE_WEATHER_DB=postgresql://spaceweather:localdevpassword@space-weather-db:5432/spaceweather
+    POSTGRES_PASSWORD=<unique-space-weather-password>
+    AIRFLOW_CONN_SPACE_WEATHER_DB=postgresql://spaceweather:<url-encoded-space-weather-password>@space-weather-db:5432/spaceweather
     ```
 
     <Warning>
-      These credentials are for local development only. Never commit the `.env` file to version control.
+      Keep `.env` out of version control. PostgreSQL uses `POSTGRES_PASSWORD`
+      during initial setup. For an existing data volume, change the database
+      role password separately and update both settings together.
     </Warning>
   </Step>
   <Step title="Install the PostgreSQL provider">
