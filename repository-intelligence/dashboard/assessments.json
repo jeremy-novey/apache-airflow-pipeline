@@ -1,0 +1,306 @@
+{
+  "Transaction reconnect failures": {
+    "provenance": "AI-assisted evidence review · Candidate finding · Human validation pending",
+    "summary": "Five of seven reports involve authentication or the API server. Two describe migration and Triggerer failures. The same SQLAlchemy exception can follow different earlier errors. The component and the first failure matter more than the final traceback alone.",
+    "evidence": [
+      [
+        57470,
+        "API errors after upgrading to 3.1.1. A later commenter reports that pre-ping and recycling did not resolve a similar failure on 3.1.7.",
+        4214934463
+      ],
+      [
+        59349,
+        "The reporter identifies the FAB provider on core 3.1.3. Discussion asks which provider build was installed.",
+        3837608037
+      ],
+      [
+        60250,
+        "On 3.1.5, token expiry appears alongside the rollback error. A contributor raises session cleanup as a hypothesis.",
+        3730381773
+      ],
+      [
+        61518,
+        "On 3.1.7 the UI became unavailable after several hours. The thread distinguishes other HTTP 500 symptoms from transaction state.",
+        4060909108
+      ],
+      [
+        61761,
+        "The reporter describes recurrence on 3.1.7 with two FAB versions. Core version alone cannot identify the affected path.",
+        3906876981
+      ],
+      [
+        63178,
+        "A 2.8.1 → 3.1.5 migration failed during a large DagRun configuration conversion. This traceback arose outside a login request."
+      ],
+      [
+        74614,
+        "The issue body specifies 3.2.2 despite an empty structured version. A database interruption preceded a Trigger.clean_unused failure. Discussion proposes rollback during retry.",
+        6146778889
+      ]
+    ],
+    "scope": "Exact core documentation is available for 3.1.7 (#61518 and #61761). The corpus lacks 3.1.1, 3.1.3, 3.1.5 and 3.2.2, as well as separate FAB provider manuals. The later 3.4.1 snapshot is used only to trace release history.",
+    "docs": [
+      [
+        "3.1.7",
+        "sql_alchemy_pool_pre_ping",
+        90380
+      ],
+      [
+        "3.1.7",
+        "sql_alchemy_pool_recycle",
+        90381
+      ],
+      [
+        "3.4.1",
+        "PendingRollbackError",
+        120369
+      ]
+    ],
+    "extra": [
+      [
+        "3.1.7",
+        "PendingRollbackError"
+      ],
+      [
+        "3.1.7",
+        "Can't reconnect until invalid transaction is rolled back"
+      ],
+      [
+        "3.1.7",
+        "transaction rollback"
+      ],
+      [
+        "3.1.7",
+        "FAB authentication"
+      ],
+      [
+        "3.1.7",
+        "db migrate"
+      ],
+      [
+        "3.4.1",
+        "triggerer database connection"
+      ]
+    ],
+    "coverage": "Pre-ping checks a connection at checkout. Recycling limits idle connection age. Neither setting describes how a component should clean up an already invalid transaction. The 3.1.7 searches for the exception and reconnect message returned no hits. The 3.4.1 release history lists #61943 under Airflow 3.2.0 for FAB load_user. That entry identifies one code path. It cannot establish resolution for every login failure, a migration or a Triggerer retry.",
+    "classification": "Candidate troubleshooting and cross-reference gap",
+    "action": "Add an exception-indexed entry beside database troubleshooting. Ask for the first database or authentication error, component, core and provider versions, and the failing frame. Route login failures to FAB session handling and the scoped release note, migration failures to the revision and conversion logs, and Triggerer failures to disconnect and retry evidence. Explain checkout versus in-flight rollback before suggesting pool changes.",
+    "limit": "Session cleanup and retry ownership are software concerns. Confirm provider guidance and affected builds before prescribing an upgrade. No common fix has been verified."
+  },
+  "Missing log hostname": {
+    "provenance": "AI-assisted evidence review · Candidate finding · Human validation pending",
+    "summary": "An empty host in a served-log URL can accompany a task that never began or a failed attempt with missing metadata. The visible log error alone cannot distinguish those paths.",
+    "evidence": [
+      [
+        42136,
+        "The original 2.10.1 report shows an empty host. A contributor explains why a downstream task skipped after upstream failure could have no execution host in a 2.10.5 example.",
+        3352789549
+      ],
+      [
+        51301,
+        "A 2.10.5 report describes queued timeouts without expected alerts."
+      ],
+      [
+        65366,
+        "A KubernetesExecutor report on 3.1.8 describes lost attempt metadata during retries."
+      ]
+    ],
+    "scope": "2.10.5 matches #51301 and a comment on #42136. Neither 2.10.1 nor 3.1.8 is published locally. The 3.4.1 passage is a later comparison.",
+    "docs": [
+      [
+        "2.10.5",
+        "serving logs",
+        63526
+      ],
+      [
+        "2.10.5",
+        "task_queued_timeout",
+        64226
+      ],
+      [
+        "3.4.1",
+        "worker_log_server_port",
+        116734
+      ]
+    ],
+    "extra": [
+      [
+        "2.10.5",
+        "Could not read served logs"
+      ],
+      [
+        "2.10.5",
+        "No host supplied"
+      ],
+      [
+        "2.10.5",
+        "hostname_callable"
+      ]
+    ],
+    "coverage": "Logging guidance describes real-time HTTP serving. The scheduler reference separately describes queued timeouts. The reviewed passages leave the reader to connect a missing hostname to whether the attempt started.",
+    "classification": "Candidate symptom-based navigation gap",
+    "action": "Add a “No host supplied” callout to Logging for Tasks. Check attempt state and start time first. For unstarted attempts point to scheduler and executor events. For started attempts check hostname metadata, retries and log serving.",
+    "limit": "Metadata loss can be an implementation defect. The same error text cannot diagnose a network failure."
+  },
+  "Serialization and downgrade failures": {
+    "provenance": "AI-assisted evidence review · Candidate finding · Human validation pending",
+    "summary": "Schema migration success can coexist with unreadable serialized values. Other reports involve callback encoding or deserialization and need separate diagnosis.",
+    "evidence": [
+      [
+        68317,
+        "After 3.2.1 → 3.1.8 the scheduler and Triggerer reportedly crashed on Encoding.VAR despite successful schema downgrade. Discussion explicitly requests a warning.",
+        7256924939
+      ],
+      [
+        69980,
+        "A report concerning migration 0094 describes nested callback encoding on the 3.2 line."
+      ]
+    ],
+    "scope": "The source release 3.2.1 is available. Target 3.1.8 is unavailable. The 3.4.1 manual provides later context only.",
+    "docs": [
+      [
+        "3.2.1",
+        "airflow db downgrade",
+        95545
+      ],
+      [
+        "3.2.1",
+        "airflow db downgrade",
+        96460
+      ],
+      [
+        "3.4.1",
+        "serialized dag downgrade",
+        118365
+      ]
+    ],
+    "extra": [
+      [
+        "3.2.1",
+        "KeyError Encoding.VAR"
+      ],
+      [
+        "3.2.1",
+        "BaseSerialization.deserialize"
+      ],
+      [
+        "3.2.1",
+        "deserialization error"
+      ]
+    ],
+    "coverage": "The CLI describes schema downgrade. The 3.2.1 guide already recommends backups and reserializing DAGs after changing the installed version. The later guide explains source visibility. These passages do not establish recovery for every stored payload.",
+    "classification": "Candidate warning placement and scope clarification",
+    "action": "Cross-link the CLI command to the existing downgrade guide. Flag serialized-data compatibility before rollback, explain the documented ordering and specify which metadata types require separate compatibility checks.",
+    "limit": "A migration encoding defect needs code review. Reserialization has not been verified as a remedy for the reported incident."
+  },
+  "Execution timeout enforcement": {
+    "provenance": "AI-assisted evidence review · Candidate finding · Human validation pending",
+    "summary": "Reports distinguish sensor waiting time, deferred execution and child-process lifetime. An Airflow timeout does not by itself prove an external job stopped.",
+    "evidence": [
+      [
+        62516,
+        "On 2.11.0 with standard provider 1.8.0 the reporter questions which timer ExternalTaskSensor passes to defer."
+      ],
+      [
+        57712,
+        "A virtual environment report lists 3.1.1 and 2.10.5. A commenter describes a separate child-process reproduction and proposed patch.",
+        5543387163
+      ],
+      [
+        71514,
+        "A 3.3.0 report concerns deferrable GKEStartPodOperator behavior."
+      ]
+    ],
+    "scope": "2.11.0 and 2.10.5 are available. 3.1.1, 3.3.0, main and the provider manuals are outside this release set. The 3.4.1 supervisor text is later guidance.",
+    "docs": [
+      [
+        "2.11.0",
+        "AirflowTaskTimeout",
+        75672
+      ],
+      [
+        "2.11.0",
+        "deferrable timeout",
+        74795
+      ],
+      [
+        "3.4.1",
+        "execution_timeout",
+        118069
+      ]
+    ],
+    "extra": [
+      [
+        "2.11.0",
+        "ExternalTaskSensor"
+      ],
+      [
+        "2.11.0",
+        "Process timed out"
+      ],
+      [
+        "2.11.0",
+        "AirflowSensorTimeout"
+      ]
+    ],
+    "coverage": "The 2.11.0 Tasks guide distinguishes per-execution time from reschedule sensor timeout. Deferral has its own timeout argument. The 3.4.1 text adds Python supervisor enforcement. These statements alone cannot settle provider-specific cancellation behavior.",
+    "classification": "Candidate cross-mode explanation",
+    "action": "Link Tasks and Deferral with a table of timer owner, start point, retry effect and cleanup boundary. Direct readers to versioned provider guidance for external cancellation.",
+    "limit": "Enforcement failures may be software bugs. Check operator versions before promising termination or callback behavior."
+  },
+  "DAG version inflation": {
+    "provenance": "AI-assisted evidence review · Candidate finding · Human validation pending",
+    "summary": "New versions appear without source edits when serialized values vary between parses. A separate concern is whether the checker inspects packaged DAGs.",
+    "evidence": [
+      [
+        65674,
+        "Dynamic task mapping on 3.2.1 reportedly produced extra versions within a run."
+      ],
+      [
+        68941,
+        "The 3.2.2 report identifies a changing memory address in a DagParam passed to partial."
+      ],
+      [
+        73739,
+        "The 3.3.1 ZIP report and discussion question whether the checker inspects each archive member.",
+        5842801182
+      ]
+    ],
+    "scope": "3.2.1 and 3.3.1 match two reports. 3.2.2 is unavailable. The 3.4.1 FAQ is a later comparison.",
+    "docs": [
+      [
+        "3.2.1",
+        "dag version inflation",
+        96228
+      ],
+      [
+        "3.3.1",
+        "dag_version_inflation_check_level",
+        102582
+      ],
+      [
+        "3.4.1",
+        "dag_version_inflation_check_level",
+        118112
+      ]
+    ],
+    "extra": [
+      [
+        "3.3.1",
+        "DagParam"
+      ],
+      [
+        "3.3.1",
+        "zip file"
+      ],
+      [
+        "3.3.1",
+        "version keep increasing"
+      ]
+    ],
+    "coverage": "The FAQ explains serialized comparisons and static checks for runtime-varying inputs. That already covers the general mechanism. Static analysis alone cannot establish stable serialization or archive coverage.",
+    "classification": "Existing guidance with a candidate example gap",
+    "action": "Extend the FAQ with a repeated-parse comparison for mapped arguments. Document archive support by release after confirming it, and distinguish a clean static check from identical serialized output.",
+    "limit": "The ZIP checker and object encoding reports may require implementation fixes. No general workaround was validated."
+  }
+}

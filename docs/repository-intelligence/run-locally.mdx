@@ -1,0 +1,88 @@
+---
+title: "Run locally"
+description: "Start the Streamlit dashboard against a populated database and optionally reproduce a local AI assessment."
+---
+
+<Note>
+  The dashboard and tests ran against an existing local environment.
+  A complete rebuild from an empty database has not been verified.
+  The portfolio examples are captures and need no running backend.
+</Note>
+
+## Start with a populated environment
+
+Use Windows PowerShell, Docker Desktop, the Astro CLI and a checkout
+containing `airflow/` and `repository-intelligence/`. You need the project’s
+Airflow scheduler, its configured application database connection, PostgreSQL
+16, deployed analytical views and published documentation generations.
+
+1. From `airflow/`, check `astro dev ps`. If the configured project is
+   stopped, run `astro dev start` and wait for the scheduler.
+2. In the application database, check which releases are ready. The
+   December 12, 2026 demonstration used eight.
+3. Return to the repository root and run the dashboard launcher.
+
+```sql
+SELECT version, generation_id
+FROM retrieval_current_publication
+WHERE package = 'apache-airflow' AND generation_id IS NOT NULL
+ORDER BY string_to_array(version, '.')::int[];
+```
+
+```powershell
+& ./repository-intelligence/dashboard/start.ps1
+docker exec ri-dashboard python test_dashboard.py
+```
+
+Open `http://127.0.0.1:8501`. The launcher builds a separate container
+and transfers the existing connection into container memory. Sessions
+default to read-only transactions. The dashboard reuses the configured
+database role. Keep connection values out of source files and captures.
+
+## Optional local inference
+
+Start Ollama on Windows. Keep it listening on loopback. Check `ollama list`
+and run `ollama pull qwen3:1.7b` if the model is absent. The container
+reaches the host through `host.docker.internal:11434`.
+
+```powershell
+docker exec ri-dashboard python test_analysis.py
+docker exec ri-dashboard python test_analysis.py --live
+```
+
+The first command tests the interface without inference. The second requests
+one assessment. The test expects the captured transaction cohort and
+specific stored evidence IDs. A rebuilt corpus can assign different IDs.
+
+To inspect the result yourself, select **Documentation Gaps**, **Transaction
+reconnect failures** and **3.4.1**. Expand **Evidence supplied to the model**
+and click **Analyze Evidence**. Compare the citations with the
+[captured example](/repository-intelligence/local-rag). Output and timing vary.
+
+Stop only the dashboard when finished.
+
+```powershell
+docker stop ri-dashboard
+```
+
+<Accordion title="What populating a fresh database involves">
+  This is an implementation map. Review the project reports before running
+  acquisition or publication against a new environment.
+
+  1. Configure authorized GitHub access and the application database in
+     Airflow. Review the SQL under `airflow/include/repository_intelligence/sql/`
+     for base tables, synchronization checkpoints and coverage.
+  2. Use `repository_intelligence_backfill` for historical records. Its
+     default preview mode leaves checkpoints unchanged. Verify counts
+     before enabling `repository_intelligence_incremental` for hourly updates.
+  3. Deploy the analytical schema and views before the exception, version
+     and problem views. Check the fixed investigation cohort in
+     `recurring_problem_analysis.sql` and its comment coverage.
+  4. Deploy documentation, OpenAPI and retrieval storage. Acquire explicit
+     releases with `repository_intelligence_documentation`. Build each
+     snapshot using `repository_intelligence_retrieval_generation`.
+  5. Review coverage before validation and publication. Building alone
+     does not activate results. Follow the publication checks in
+     `repository-intelligence/reports/documentation-retrieval.md` and
+     install `documentation_search_index.sql` with autocommit enabled.
+</Accordion>

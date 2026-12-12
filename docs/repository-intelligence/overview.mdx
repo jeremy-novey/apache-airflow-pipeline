@@ -1,0 +1,71 @@
+---
+title: "Repository Intelligence"
+description: "Only one of 139 Apache Airflow issues flagged for recurring problems carried an explicit documentation label."
+---
+
+How would a documentation team find the other 138? I built a pipeline that
+searches GitHub issues for recurring errors and symptoms, then compares
+what users reported with the documentation for a selected Airflow release.
+
+<CardGroup cols={2}>
+  <Card title="139 issues flagged" icon="filter">
+    Exception signatures and symptom rules identified these candidates among 3,725 issues.
+  </Card>
+  <Card title="34 issues investigated" icon="magnifying-glass">
+    Five families received closer review of issue descriptions and discussion.
+  </Card>
+  <Card title="8 releases" icon="book">
+    The local corpus spans selected releases from Airflow 2.10.5 to 3.4.1.
+  </Card>
+  <Card title="62,178 searchable passages" icon="database">
+    Each published generation connects search results to a specific acquisition.
+  </Card>
+</CardGroup>
+
+The issue analysis dates to December 10, 2026. The publication counts come
+from December 11. **The 139 issues are investigation candidates.** The
+analysis does not establish how often problems occur or how many need a
+documentation change.
+
+<Frame caption="Repository Health shows monthly activity and documentation merges from a later dashboard snapshot.">
+  <img
+    src="/images/repository-intelligence/01-repository-health.png"
+    alt="Repository Health dashboard with 3,781 issues, 934 open issues, 17,628 pull requests and 2,940 documentation-related pull requests above monthly charts."
+  />
+</Frame>
+
+## One error, three investigations
+
+Users reported `PendingRollbackError` while signing in, migrating a database
+and running the Triggerer. A release note describes a fix in one authentication
+path. How should a reader decide whether it applies to their failure?
+
+The [transaction reconnect case study](/repository-intelligence/documentation-gaps)
+follows that question from a traceback to a proposed troubleshooting entry.
+A local model helped draft a second assessment. It cited real passages and
+still misidentified what they said.
+
+```mermaid
+flowchart LR
+    A[GitHub reports] --> B[Recurring symptoms]
+    B --> C[Compare with release documentation]
+    C --> D[Draft a recommendation]
+    D --> E[Human review]
+```
+
+<CardGroup cols={2}>
+  <Card title="Explore the dashboard" icon="chart-line" href="/repository-intelligence/dashboard">
+    Follow the four views from activity trends to evidence.
+  </Card>
+  <Card title="Investigate the exception" icon="magnifying-glass" href="/repository-intelligence/documentation-gaps">
+    Compare two releases and inspect the supporting issues.
+  </Card>
+  <Card title="Review the architecture" icon="diagram-project" href="/repository-intelligence/architecture">
+    See how Airflow, PostgreSQL and Streamlit divide the work.
+  </Card>
+  <Card title="Audit the model response" icon="list-check" href="/repository-intelligence/local-rag">
+    Trace a generated claim to the wrong passage.
+  </Card>
+</CardGroup>
+
+[Run the dashboard locally](/repository-intelligence/run-locally) to explore the evidence and try the optional model comparison.

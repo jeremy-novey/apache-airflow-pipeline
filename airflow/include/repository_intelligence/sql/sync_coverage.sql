@@ -1,0 +1,7 @@
+BEGIN;
+
+ALTER TABLE sync_checkpoints
+ADD COLUMN IF NOT EXISTS
+    coverage_start TIMESTAMPTZ;
+
+COMMIT;

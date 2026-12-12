@@ -1,0 +1,79 @@
+---
+title: "System architecture"
+description: "How the pipeline keeps repository activity, documentation revisions and generated assessments traceable."
+---
+
+Airflow orchestrates two independent inputs. GitHub activity changes
+hourly in the local sync. Documentation jobs acquire specific releases
+on demand. A new documentation build can finish without changing what
+readers can search.
+
+```mermaid
+flowchart TB
+    GH[GitHub REST API] --> Sync[Airflow incremental sync]
+    Docs[Airflow HTML and OpenAPI] --> Acquire[Airflow documentation acquisition]
+    subgraph PostgreSQL
+        Records[Issues, PRs and comments] --> Views[Analytical views]
+        Revisions[Acquisitions and revisions] --> Units[Units and chunks]
+        Units --> Published[Validated publication per release]
+    end
+    Sync --> Records
+    Acquire --> Revisions
+    Views --> UI[Streamlit dashboard]
+    Published --> Search[Python search interface]
+    Search --> UI
+    UI -->|Selected evidence| Model[Local Ollama]
+    Model -->|Structured draft| UI
+```
+
+## Key engineering decisions
+
+- **Independent synchronization checkpoints.** Issues, pull requests and
+  comments each track their own progress. A large comment backfill can
+  catch up without forcing another download of the issue history.
+- **Versioned revisions and atomic publication.** Keeping source revisions
+  makes earlier evidence traceable. Publishing a validated generation in
+  one transaction gives readers a consistent set of passages for a release.
+- **Deterministic PostgreSQL retrieval.** Full-text search handles ordinary
+  language, while exact matching preserves identifiers such as
+  `sql_alchemy_pool_pre_ping`. The team can inspect why a passage ranked
+  first and compare future search methods against the same baseline.
+
+## What happens when a run fails?
+
+<AccordionGroup>
+  <Accordion title="A GitHub resource falls behind">
+    A retry resumes from the affected resource's checkpoint. Airflow
+    passes run metadata between tasks while PostgreSQL
+    retains the records used for analysis.
+  </Accordion>
+  <Accordion title="A documentation acquisition is incomplete">
+    Writers take a release-specific advisory lock using the same database
+    session as their writes. Corpus selection uses the latest successful
+    acquisition with OpenAPI enabled. A failed acquisition cannot replace
+    the eligible snapshot.
+  </Accordion>
+  <Accordion title="A newer acquisition has no validated search generation">
+    The current-publication view requires a validated generation for that
+    acquisition. Retrieval stays pending until publication. A transaction
+    checks the expected active generation and updates the publication
+    pointer and first-publication timestamp together.
+  </Accordion>
+</AccordionGroup>
+
+## Where interpretation begins
+
+The dashboard uses read-only PostgreSQL sessions. A fixed cohort in
+`recurring_problem_analysis.sql` anchors the five investigations.
+`assessments.json` preserves preliminary interpretations separately from
+database records. The model receives selected excerpts only when a user
+requests analysis. It cannot publish a generation or rewrite an assessment.
+
+<CardGroup cols={2}>
+  <Card title="Inspect retrieval" icon="database" href="/repository-intelligence/documentation-retrieval">
+    Follow an identifier from extraction through ranking.
+  </Card>
+  <Card title="Inspect local inference" icon="magnifying-glass" href="/repository-intelligence/local-rag">
+    Check the boundary between evidence and a generated claim.
+  </Card>
+</CardGroup>

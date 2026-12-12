@@ -1,0 +1,8 @@
+{
+  "model": "qwen3:1.7b",
+  "think": false,
+  "temperature": 0.1,
+  "num_ctx": 4096,
+  "num_predict": 768,
+  "timeout_seconds": 90
+}

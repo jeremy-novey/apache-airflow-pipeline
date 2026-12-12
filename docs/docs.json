@@ -2,41 +2,90 @@
 {
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
-  "name": "Space Weather Pipeline",
+  "name": "Engineering Portfolio",
   "colors": {
-    "primary": "#0284C7",
+    "primary": "#0273AE",
     "light": "#38BDF8",
     "dark": "#0369A1"
   },
   "navigation": {
-    "pages": [
+    "tabs": [
       {
-        "group": "Getting Started",
-        "pages": [
-          "index"        ]
-      },
-      {
-        "group": "Development",
-        "pages": [
-          "development/first-dag",
-          "development/connections",
-          "development/etl-pipeline",
-          "development/scheduling",
-          "development/dynamic-task-mapping",
-          "development/testing",
-          "development/continuous-integration"
+        "tab": "Space Weather Pipeline",
+        "global": {
+          "anchors": [
+            {
+              "anchor": "NOAA Space Weather",
+              "href": "https://www.swpc.noaa.gov/",
+              "icon": "sun"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "index"
+            ]
+          },
+          {
+            "group": "Development",
+            "pages": [
+              "development/first-dag",
+              "development/connections",
+              "development/etl-pipeline",
+              "development/scheduling",
+              "development/dynamic-task-mapping",
+              "development/testing",
+              "development/continuous-integration"
+            ]
+          },
+          {
+            "group": "Architecture",
+            "pages": [
+              "architecture/design"
+            ]
+          },
+          {
+            "group": "Operations",
+            "pages": [
+              "operations/troubleshooting"
+            ]
+          }
         ]
       },
       {
-        "group": "Architecture",
-        "pages": [
-          "architecture/design"
-        ]
-      },
-      {
-        "group": "Operations",
-        "pages": [
-          "operations/troubleshooting"
+        "tab": "Repository Intelligence",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "repository-intelligence/overview",
+              "repository-intelligence/dashboard"
+            ]
+          },
+          {
+            "group": "Findings",
+            "pages": [
+              "repository-intelligence/repository-health",
+              "repository-intelligence/recurring-problems",
+              "repository-intelligence/documentation-gaps"
+            ]
+          },
+          {
+            "group": "Engineering",
+            "pages": [
+              "repository-intelligence/architecture",
+              "repository-intelligence/documentation-retrieval",
+              "repository-intelligence/local-rag"
+            ]
+          },
+          {
+            "group": "Reproduce",
+            "pages": [
+              "repository-intelligence/run-locally"
+            ]
+          }
         ]
       }
     ],
@@ -51,11 +100,6 @@
           "anchor": "Apache Airflow",
           "href": "https://airflow.apache.org/docs/",
           "icon": "wind"
-        },
-        {
-          "anchor": "NOAA Space Weather",
-          "href": "https://www.swpc.noaa.gov/",
-          "icon": "sun"
         }
       ]
     }
