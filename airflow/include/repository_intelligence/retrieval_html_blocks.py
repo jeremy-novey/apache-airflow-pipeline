@@ -20,7 +20,7 @@ COMPOUND = frozenset({
 VERBATIM = frozenset({"code", "kbd", "samp"})
 DISPLAY_ATTRIBUTES = frozenset({
     "alt", "aria-label", "class", "colspan", "data", "headers", "height", "href", "id", "lang", "name",
-    "rel", "role", "rowspan", "scope", "src", "start", "title", "type", "value", "width",
+    "for", "rel", "role", "rowspan", "scope", "src", "start", "title", "type", "value", "width",
 })
 VERSION_CLASSES = {
     "versionadded": "added", "versionchanged": "changed", "deprecated": "deprecated",
@@ -40,6 +40,45 @@ class HtmlBlocks:
         self.specialized_region = specialized_region
         self.literal_index = {}
         self.source_index = {}
+        self.tab_sets = {}
+        self.tab_labels = {}
+        for group in document.root.select(".sd-tab-set"):
+            self._index_tab_set(group)
+
+    def _index_tab_set(self, group):
+        labels = group.find_all("label", recursive=False)
+        if not labels:
+            return
+        tabs = []
+        for label in labels:
+            control, panel = label.find_previous_sibling(), label.find_next_sibling()
+            target = label.get("for")
+            if (
+                not target or "sd-tab-label" not in label.get("class", ())
+                or not label.get_text(strip=True)
+                or control is None or control.name != "input" or control.get("type") != "radio"
+                or control.get("id") != target or self.document.anchors.get(target, []) != [control]
+                or panel is None or "sd-tab-content" not in panel.get("class", ())
+            ):
+                return
+            name = " ".join(label.get_text().split())
+            theme = (name.casefold() in {"dark", "light"} and not panel.get_text(strip=True)
+                     and panel.find("img") is not None)
+            tabs.append((label, control, panel, {
+                "label": name, "control_id": target, "label_locator": self.document.locator(label).value,
+                "panel_locator": self.document.locator(panel).value, "theme": theme,
+            }))
+        self.tab_sets[id(group)] = tabs
+        self.tab_labels.update((id(label), binding) for label, _, _, binding in tabs)
+
+    @staticmethod
+    def diagram(node):
+        return (node.name == "object" and node.get("type") == "image/svg+xml"
+                and node.get("data") and node.get_text(strip=True))
+
+    @staticmethod
+    def has_viewer_content(node):
+        return bool(node.get_text(strip=True) or node.find(True))
 
     @staticmethod
     def is_admonition(node):
@@ -141,10 +180,16 @@ class HtmlBlocks:
             return
         if region or exclusion:
             outcome = CoverageOutcome.UNSUPPORTED if region else CoverageOutcome.EXCLUDED
-            self.document.claim([node], region or exclusion, outcome, recovered=str(node) if region else None)
+            detail = {"empty_shell": not self.has_viewer_content(node)} if region == "deferred-openapi-viewer" else None
+            self.document.claim([node], region or exclusion, outcome, detail=detail,
+                                recovered=str(node) if region else None)
             omitted.add(id(node))
             return
-        if node.name not in INLINE | COMPOUND and (
+        if self.diagram(node):
+            self.document.note(node, "diagram-visual-content-not-indexed", CoverageOutcome.EXCLUDED, False,
+                               {"asset": node["data"], "fallback_preserved": True,
+                                "visual_content_interpreted": False})
+        if node.name not in INLINE | COMPOUND and id(node) not in self.tab_labels and not self.diagram(node) and (
             node.get_text(strip=True) or node.name in {"svg", "iframe", "object", "embed", "math", "video", "audio", "canvas"}
         ):
             unsupported.append(node)
@@ -154,11 +199,18 @@ class HtmlBlocks:
     def _display(self, node, omitted):
         if not isinstance(node, Tag):
             return str(node)
-        return {
+        display = {
             "tag": node.name,
             "attributes": {key: value for key, value in node.attrs.items() if key in DISPLAY_ATTRIBUTES},
             "children": [self._display(child, omitted) for child in self._children(node, omitted)],
         }
+        if binding := self.tab_labels.get(id(node)):
+            display["tab_binding"] = binding
+        if self.diagram(node):
+            display["diagram"] = {
+                "asset": node["data"], "media_type": node["type"], "visual_content_indexed": False,
+            }
+        return display
 
     @staticmethod
     def _children(node, omitted):
@@ -217,6 +269,13 @@ class HtmlBlocks:
             children = self._children(node, omitted)
             if node.name == "pre":
                 return BlockKind.CODE, self._verbatim(node, omitted), (), None
+            if (binding := self.tab_labels.get(id(node))) and binding["theme"]:
+                return BlockKind.OTHER, "", (), None
+            if self.diagram(node):
+                fallback = self._verbatim(node, omitted).strip("\n")
+                if ("graphviz" in node.get("class", ()) or
+                        re.match(r"\s*(?:erDiagram|flowchart\b|sequenceDiagram)", fallback)):
+                    return BlockKind.CODE, fallback, (), None
             if node.name == "table":
                 return self._table(node, omitted)
             if node.name in {"ul", "ol"}:

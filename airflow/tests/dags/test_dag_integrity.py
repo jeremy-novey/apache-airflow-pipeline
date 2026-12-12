@@ -75,9 +75,13 @@ def test_dag_tags(dag_id, dag, fileloc):
     "dag_id,dag, fileloc", get_dags(), ids=[x[2] for x in get_dags()]
 )
 def test_dag_retries(dag_id, dag, fileloc):
-    """
-    test if a Dag has retries set
-    """
-    assert (
-        dag.default_args.get("retries", None) >= 2
-    ), f"{dag_id} in {fileloc} must have task retries >= 2."
+    """Check effective task retries and the manual acquisition policy."""
+    manual_zero_retry_tasks = {
+        "repository_intelligence_documentation": "acquire_documentation",
+        "repository_intelligence_retrieval_generation": "build_retrieval_generation",
+    }
+    if task_id := manual_zero_retry_tasks.get(dag_id):
+        assert type(dag.timetable).__name__ == "NullTimetable"
+        assert {task.task_id: task.retries for task in dag.tasks} == {task_id: 0}
+        return
+    assert all(task.retries >= 2 for task in dag.tasks), f"{dag_id} in {fileloc} must have task retries >= 2."

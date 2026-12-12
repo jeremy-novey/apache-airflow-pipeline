@@ -25,6 +25,54 @@ def body_text(unit):
     return "\n".join(block.search_text for block in unit.blocks if block.local)
 
 
+def test_instructional_tabs_keep_context_in_every_passage_and_single_ownership():
+    body = "".join(f"<p>{'x' * 1500} {index}.</p>" for index in range(8))
+    result = parse(f"""
+        <section><h1>Install</h1><div class="admonition"><p>Caution.</p>
+        <div class="sd-tab-set"><input type="radio" id="tab-uv">
+        <label class="sd-tab-label" for="tab-uv">uv</label><div class="sd-tab-content">{body}</div>
+        <input type="radio" id="tab-pip">
+        <label class="sd-tab-label" for="tab-pip">pip</label><div class="sd-tab-content"><p>Run pip.</p></div>
+        </div></div></section>
+    """)
+    uv = by_title(result)["uv"]
+    assert uv.metadata["tab_binding"]["control_id"] == "tab-uv"
+    passages = [chunk for chunk in result.chunks if chunk.unit_key == uv.key]
+    assert len(passages) > 1
+    assert all("uv" in chunk.inherited_text and "pip" not in chunk.indexed_text for chunk in passages)
+    assert "Caution." in body_text(by_title(result)["Install"])
+    assert body_text(by_title(result)["pip"]) == "Run pip."
+    assert not any(d.outcome == CoverageOutcome.FAILED for d in result.diagnostics)
+    assert not any(d.code == "unsupported-tag:label" for d in result.diagnostics)
+
+
+def test_theme_label_is_display_only_and_malformed_binding_remains_a_finding():
+    result = parse("""
+        <div class="sd-tab-set"><input type="radio" id="dark">
+        <label class="sd-tab-label" for="dark">Dark</label>
+        <div class="sd-tab-content"><img src="diagram.png" alt="An overview"></div></div>
+        <div class="sd-tab-set"><input type="radio" id="broken">
+        <label class="sd-tab-label" for="unknown">Try this</label>
+        <div class="sd-tab-content"><p>Keep this body.</p></div></div>
+    """)
+    assert all("Dark" not in chunk.indexed_text for chunk in result.chunks)
+    assert any('"theme":true' in canonical_json(block.display) for u in result.units for block in u.blocks)
+    assert any("Keep this body." in chunk.indexed_text for chunk in result.chunks)
+    assert sum(d.code == "unsupported-tag:label" for d in result.diagnostics) == 1
+
+
+def test_diagram_preserves_one_fallback_and_reports_uninterpreted_visuals():
+    result = parse("""
+        <object type="image/svg+xml" data="one.svg"><pre>flowchart TD
+   A --&gt; B</pre></object>
+        <object type="image/svg+xml" data="unknown.svg"></object>
+    """)
+    assert sum(block.search_text.count("A --> B") for unit in result.units for block in unit.blocks) == 1
+    assert sum(d.code == "unsupported-tag:object" for d in result.diagnostics) == 1
+    assert any(d.code == "diagram-visual-content-not-indexed" and d.detail["asset"] == "one.svg"
+               and not d.detail["visual_content_interpreted"] for d in result.diagnostics)
+
+
 def test_section_ancestry_and_scope_boundaries():
     result = parse("""
         <section id="tasks"><header><h1>Tasks</h1></header>

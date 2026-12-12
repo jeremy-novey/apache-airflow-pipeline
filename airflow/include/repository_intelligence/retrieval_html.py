@@ -21,7 +21,7 @@ from .retrieval_html_release_notes import ReleaseNotes, release_candidate
 
 
 HTML_PARSER = "html.parser"
-HTML_ALGORITHM = "release-notes-html-v4"
+HTML_ALGORITHM = "structure-aware-html-v5"
 HEADINGS = frozenset(f"h{level}" for level in range(1, 7))
 TRANSPARENT = frozenset({"html", "body", "main", "article", "div", "header", "footer", "aside", "nav"})
 MEDIA = frozenset({"img", "svg", "iframe", "object", "embed", "video", "audio", "canvas", "math", "redoc"})
@@ -174,6 +174,9 @@ class NarrativeHtml:
         self.logical_keys = set()
 
     def _region(self, node):
+        tabs = self.blocks.tab_sets.get(id(node), ())
+        if any(not binding["theme"] for _, _, _, binding in tabs):
+            return "instructional-tab-set"
         if python_definition(node):
             return "python-definition"
         if node.name == "table" and "autosummary" in _classes(node):
@@ -268,9 +271,29 @@ class NarrativeHtml:
         """Specialized traversal can override this boundary and use the same DOM ledger."""
         if self._delegate_python(node, owner):
             return
-        self.document.claim([node], reason, CoverageOutcome.UNSUPPORTED, recovered=str(node))
+        self.document.claim([node], reason, CoverageOutcome.UNSUPPORTED, recovered=str(node),
+                            detail={"empty_shell": not self.blocks.has_viewer_content(node)})
 
     def _delegate_python(self, node, owner):
+        tabs = self.blocks.tab_sets.get(id(node), ())
+        if any(not binding["theme"] for _, _, _, binding in tabs):
+            owner = owner or self._preamble()
+            controls = set()
+            for label, control, panel, binding in tabs:
+                controls.update(map(id, (label, control, panel)))
+                section = self._start(panel, None, owner, title=binding["label"], use_anchors=False,
+                                      metadata={"tab_binding": binding})
+                label_block = self.blocks.emit([label], role="tab-label", local=False)
+                if label_block is not None:
+                    self._add(section, label_block)
+                    if label_block.search_text:
+                        context = (*section.unit.context, BlockSlice(section.unit.ref(label_block),
+                                   TextRange(0, len(label_block.search_text)), Attribution.INHERITED))
+                        section.unit = replace(section.unit, context=context)
+                self._walk(panel, section, headings=False)
+            self._walk(node, owner, children=[child for child in node.children if id(child) not in controls],
+                       headings=False)
+            return True
         if python_definition(node):
             self._python_definition(node, self._python_parent(owner))
             return True

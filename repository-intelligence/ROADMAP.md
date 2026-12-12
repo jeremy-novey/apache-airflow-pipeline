@@ -22,14 +22,33 @@ The platform should demonstrate capabilities in:
 - Data visualization.
 - AI-assisted analysis where justified.
 
+## Portfolio delivery order
+
+Prioritize a working local demonstration. Keep existing milestone numbers
+for traceability. The order below governs the next work across milestones.
+
+1. Complete initial publication (5.5.5.7.10). All eight releases are ready.
+2. Deliver one search workflow (5.5.5.8–10) with PostgreSQL full-text
+   retrieval, exact identifier matching, exact version filters and source links.
+3. Build a local Streamlit dashboard (5.8) for repository analytics,
+   recurring problems and documentation search.
+4. Demonstrate a potential documentation gap (5.5–5.6) using linked issue
+   evidence and exact-release documentation. Distinguish missing coverage,
+   retrieval failure and inconclusive evidence.
+5. Prepare a Mintlify walkthrough (5.8) with screenshots, architecture
+   decisions, reproducible results and limitations.
+
 ## Current status
 
 - Branch: `repository-intelligence`
-- Implementation checkpoint: `86bdddd`
 - Completed through milestone 5.5.4.
 - Current milestone: 5.5.5 — Searchable documentation retrieval.
 - Steps 5.5.5.1 through 5.5.5.6 are complete. Retrieval storage is deployed
-  and validated. Step 5.5.5.7 covers deterministic chunk generation.
+  and validated. Publication and search (through 5.5.5.10) are accepted.
+- All four dashboard pages passed initial visual inspection. The five
+  [AI-assisted assessments](dashboard/assessments.json) await human validation.
+  Prioritize the portfolio walkthrough ahead of formal retrieval evaluation
+  (5.5.5 steps 11–14).
 - Development environment: local Airflow and PostgreSQL.
 - External AI dependencies: none.
 
@@ -45,7 +64,7 @@ The platform should demonstrate capabilities in:
 | 5.5 | Documentation gap detection | In progress |
 | 5.6 | Documentation opportunity prioritization | Planned |
 | 5.7 | Automated analytical reporting | Planned |
-| 5.8 | Visualization and portfolio presentation | Planned |
+| 5.8 | Visualization and portfolio presentation | Local dashboard inspected, Mintlify walkthrough planned |
 
 ## Completed capabilities
 
@@ -178,19 +197,28 @@ version-aware evidence source suitable for documentation gap analysis.
 4. 5.5.5.4 — Design OpenAPI extraction. Complete and approved.
 5. 5.5.5.5 — Finalize retrieval provenance. Complete and approved.
 6. 5.5.5.6 — Design and implement retrieval storage. Deployed and validated.
-7. 5.5.5.7 — Implement deterministic chunk generation. In progress.
+7. 5.5.5.7 — Implement deterministic chunk generation. Implemented and published.
    - 5.5.5.7.1 — Common extraction contract and deterministic chunk builder.
      Complete and accepted.
    - 5.5.5.7.2 — Narrative HTML extraction. Complete and accepted.
    - 5.5.5.7.3 — Configuration reference extraction. Complete and accepted.
    - 5.5.5.7.4 — Python API extraction. Complete and accepted.
    - 5.5.5.7.5 — Release-note extraction. Complete and accepted.
-   - 5.5.5.7.6 — OpenAPI operation extraction. Next.
-   - Remaining work also includes revision generation and the full effective
-     HTML audit before initial publication.
-8. Implement PostgreSQL full-text search.
-9. Evaluate technical identifier and exact error-message matching.
-10. Implement version-aware retrieval queries.
+   - 5.5.5.7.6 — OpenAPI operation extraction. Complete and accepted.
+   - 5.5.5.7.7 — Generation orchestration and persistence. Complete and accepted.
+   - 5.5.5.7.8 — Whole-corpus extraction audit. Complete and accepted.
+   - 5.5.5.7.9 — Coverage remediation and validation.
+     - 5.5.5.7.9.1 — Coverage investigation and proposed dispositions.
+       Complete and accepted.
+     - 5.5.5.7.9.2 — Coverage remediation implementation and successor
+       generation construction. Complete and accepted.
+     - 5.5.5.7.9.3 — Final coverage audit and generation validation.
+       Complete and accepted.
+   - 5.5.5.7.10 — Initial generation publication. Eight active generations.
+     Complete and accepted.
+8. 5.5.5.8 — PostgreSQL full-text search. Implemented.
+9. 5.5.5.9 — Exact technical identifier matching. Implemented.
+10. 5.5.5.10 — Package and exact release filtering. Implemented.
 11. Establish a reproducible retrieval evaluation dataset.
 12. Measure baseline retrieval quality.
 13. Refine retrieval based on observed failures.
@@ -247,7 +275,7 @@ approved design, experimental settings, and evaluation targets.
 
 ### 5.5.6 — Match recurring problems to documentation
 
-Status: Planned
+Initial matching covers the five reviewed families and 15 selected passages.
 
 Connect recurring repository problems to potentially relevant
 documentation sections.
@@ -280,7 +308,7 @@ Expected capabilities:
 
 ### 5.5.7 — Assess documentation adequacy
 
-Status: Planned
+Initial AI-assisted assessments are available in Documentation Gaps.
 
 Evaluate whether retrieved documentation adequately addresses the
 associated problem.
@@ -356,7 +384,8 @@ hybrid retrieval, or language models provide meaningful improvements.
 
 ### 5.5.10 — Preserve documentation gap findings
 
-Status: Planned
+The dashboard stores preliminary findings in `dashboard/assessments.json`.
+The formal evaluation report remains deferred.
 
 Produce a durable analytical report containing:
 
@@ -433,7 +462,10 @@ from findings that require human validation.
 
 ## Milestone 5.8 — Visualization and portfolio presentation
 
-Status: Planned
+The [local Streamlit dashboard](README.md#local-dashboard) presents repository
+health, five reviewed problem families, published documentation search
+and candidate documentation gaps.
+Mintlify presentation remains planned.
 
 Objective:
 
@@ -465,24 +497,12 @@ capability rather than simply display generated charts or AI output.
 
 ## Cross-cutting engineering backlog
 
-The following improvements should be addressed at appropriate milestone
-boundaries.
+Keep representative retrieval checks and reproducible setup in the demo.
+Defer the following until a demonstrated need justifies the work.
 
-| Improvement | Priority |
-|---|---|
-| Retained documentation acquisition regression tests | High |
-| Retained transaction and recovery tests | High |
-| Retrieval evaluation dataset | High |
-| Reproducible environment setup documentation | High |
-| Technical identifier search evaluation | High |
-| Provider documentation acquisition | As required |
-| Additional exact historical releases | As required |
-| Periodic stable-release discovery | Medium |
-| Periodic documentation revision checks | Medium |
-| Semantic documentation change detection | Deferred |
-| Vector embeddings and hybrid retrieval | Evaluation dependent |
-| External language model integration | Evaluation dependent |
-| Additional target repositories | Future expansion |
+- Rare acquisition and recovery cases, broader evaluation and performance tuning.
+- Additional providers, historical releases, repositories and scheduled revision discovery.
+- Automated reporting (5.7), semantic change detection and model-assisted retrieval.
 
 ## Scope boundaries
 
@@ -510,11 +530,11 @@ A milestone is complete when:
 7. Unrelated project functionality is preserved.
 8. Changes have been reviewed.
 9. The repository owner has approved the implementation checkpoint.
-10. Relevant project context files have been updated.
+10. At major milestones, consolidate context updates and link concise evidence.
 
 ## Roadmap maintenance
 
-Update this roadmap at meaningful milestone boundaries.
+Update this roadmap at major milestone boundaries.
 
 Preserve completed milestone history.
 

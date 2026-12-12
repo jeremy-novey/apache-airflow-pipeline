@@ -6,12 +6,14 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 import os
-from threading import Barrier
+import json
+from threading import Barrier, Event
 from types import SimpleNamespace
 from uuid import uuid4
 
 import psycopg2
 from psycopg2.errors import CheckViolation, ForeignKeyViolation
+from psycopg2.extras import Json
 import pytest
 
 from include.repository_intelligence.documentation_database import DocumentationDatabase
@@ -30,6 +32,13 @@ from include.repository_intelligence.retrieval_extraction import (
     TextRange, UnitKind,
 )
 from include.repository_intelligence.retrieval_html import extract_narrative_html, html_profile
+from include.repository_intelligence import retrieval_generation as orchestration
+from include.repository_intelligence.retrieval_generation import (
+    DocumentationCorpus, ImplementationProvenance, RetrievalGenerationBuilder,
+)
+from include.repository_intelligence.retrieval_identity import digest_json
+from include.repository_intelligence.retrieval_search import search
+from include.repository_intelligence.retrieval_openapi import extract_openapi, openapi_profile
 
 
 COMMIT = "a" * 40
@@ -73,6 +82,10 @@ def db():
             SELECT acquisition_run_id, version_id, 'old', document_id, id, now() FROM r
         """)
         cursor.execute((SCHEMAS / "documentation_retrieval_schema.sql").read_text(encoding="utf-8"))
+    migration = (SCHEMAS / "documentation_retrieval_viewer_exclusions.sql").read_text(encoding="utf-8")
+    with database.transaction() as cursor:
+        cursor.execute(migration)
+        cursor.execute(migration)
     return database
 
 
@@ -202,6 +215,50 @@ def ready(db, case):
     return case
 
 
+def test_search_publication_and_version_isolation(db, ready):
+    package = ready["package"]
+    first = generation(db, ready)
+    assert search(db, "EXACT", package=package) == []
+    assert db.publish(ready["version"], first, None) == "published"
+    assert search(db, "EXACT", package=package, version="1") == []
+    rows = search(db, "EXACT", package=package, version="1.0")
+    assert len(rows) == 2
+    assert all(r["match_type"] == "exact_identifier" and r["generation_id"] == first for r in rows)
+    assert {r["source_url"] for r in rows} == {"https://example.test/z#evidence", "https://example.test/api.yaml"}
+    api = search(db, "exact", package=package, source_type="openapi_operation")
+    assert len(api) == 1 and api[0]["match_type"] == "full_text"
+    assert api[0]["anchor"] is None and api[0]["passage"] == "Exact text"
+    run = acquire(db, ready, "-new")
+    assert search(db, "Exact text", package=package) == []
+    second = generation(db, ready, run)
+    assert db.publish(ready["version"], second, first) == "published"
+    hit, = search(db, "Exact text", package=package, source_type="narrative")
+    assert hit["generation_id"] == second and hit["source_url"] == "https://example.test/z-new#evidence"
+
+
+def test_search_ranking_grouping_and_limit(db, case):
+    local = bundle()
+    local["identifier"] = []
+    local["chunk"].append(dict(local["chunk"][0], key="extra", ordinal=1))
+    local["chunk_slice"].append(dict(local["chunk_slice"][0], chunk_id="extra"))
+    inherited = bundle()
+    inherited["identifier"] = []
+    inherited["chunk_slice"][0]["attribution"] = "inherited"
+    inherited["chunk"][0]["local_length"] = 0
+    for doc, evidence in zip(case["docs"], (local, inherited)):
+        complete(db, case, "html", doc[2], evidence)
+    complete(db, case, "openapi", case["api_revision"], bundle("openapi_operation"))
+    assert db.publish(case["version"], generation(db, case), None) == "published"
+    rows = search(db, "EXACT", package=case["package"])
+    assert len(rows) == 3
+    assert [r["match_type"] for r in rows] == ["exact_identifier", "full_text", "full_text"]
+    assert rows[0]["score"] > rows[1]["score"] > rows[2]["score"]
+    assert rows[1]["source_url"] == "https://example.test/z#evidence"
+    assert search(db, "EXACT", package=case["package"], limit=1) == rows[:1]
+    with pytest.raises(ValueError):
+        search(db, "EXACT", limit=0)
+
+
 def test_reuse_snapshots_and_historical_urls(db, ready):
     first = generation(db, ready)
     assert db.publish(ready["version"], first, None) == "published"
@@ -265,6 +322,50 @@ def test_publication_lock_and_compare_and_swap(db, ready):
     loser = next(candidate for candidate in candidates if candidate != winner)
     assert db.publish(ready["version"], loser, None) == "stale"
     assert db.publish(ready["version"], loser, winner) == "published"
+
+
+def test_publication_rejects_building_and_failed_generations(db, ready):
+    with db.generation_worker(ready["version"], ready["run"], ready["html_profile"], ready["api_profile"]) as worker:
+        candidate = worker[1]
+        assert db.publish(ready["version"], candidate, None) == "stale"
+    assert query(db, "SELECT status FROM retrieval_generation WHERE id=%s", (candidate,)) == [("failed",)]
+    assert db.publish(ready["version"], candidate, None) == "stale"
+    assert db.current_publication(ready["package"], "1.0") == (ready["run"], None)
+
+
+def test_publication_is_atomic_and_idempotent(db, ready):
+    from psycopg2.extensions import cursor as PgCursor
+
+    candidate = generation(db, ready)
+    _, digest, evidence, _ = _generation_state(db, candidate)
+
+    class InterruptedPublicationCursor(PgCursor):
+        def execute(self, sql, args=None):
+            if sql.lstrip().startswith("UPDATE retrieval_generation SET first_published_at"):
+                # The writer already inserted the pointer, but readers still see the old state.
+                assert db.current_publication(ready["package"], "1.0") == (ready["run"], None)
+                raise RuntimeError("Interrupted before publication commit")
+            return super().execute(sql, args)
+
+    interrupted = RetrievalDatabase(lambda: psycopg2.connect(
+        os.environ["RETRIEVAL_TEST_DSN"], cursor_factory=InterruptedPublicationCursor,
+    ))
+    with pytest.raises(RuntimeError, match="Interrupted before publication commit"):
+        interrupted.publish(ready["version"], candidate, None)
+    assert db.current_publication(ready["package"], "1.0") == (ready["run"], None)
+    assert query(db, "SELECT first_published_at FROM retrieval_generation WHERE id=%s", (candidate,)) == [(None,)]
+    assert db.publish(ready["version"], candidate, None) == "published"
+    assert db.current_publication(ready["package"], "1.0") == (ready["run"], candidate)
+
+    def timestamps():
+        return query(db, """SELECT p.published_at,g.first_published_at FROM retrieval_publication p
+                            JOIN retrieval_generation g ON g.id=p.generation_id WHERE g.id=%s""", (candidate,))
+
+    before = timestamps()
+    assert len(before) == 1 and before[0][0] == before[0][1] and before[0][0] is not None
+    assert db.publish(ready["version"], candidate, None) == "published"
+    assert timestamps() == before
+    assert _generation_state(db, candidate)[1:3] == (digest, evidence)
 
 
 def test_incomplete_generation_and_approved_coverage(db, case):
@@ -674,3 +775,426 @@ def test_release_note_bundle_seals_with_subject_metadata_and_reference(db, case)
         ("1.0", "0.9.0", "2026-01-01", "fixes", "pull_request",
          "Airflow 0.9.0 (2026-01-01)\nBug Fixes\nFix token #123."),
     ]
+
+
+def test_openapi_bundle_seals_with_definition_and_observed_resource_provenance(db, case):
+    inputs, fingerprint = openapi_profile({"fixture.py": b"OpenAPI contract"})
+    profile = db.register_extraction_profile(**inputs)
+    url = "https://example.test/api.yaml"
+    source = SourceIdentity(SourceKind.OPENAPI, case["package"], "1.0", url)
+    document = """openapi: 3.1.0
+info: {title: Fixture API, version: '2'}
+paths:
+  /Dags/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      operationId: getDag
+      responses:
+        200:
+          description: OK
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Dag'}}
+components:
+  parameters: {Id: {name: id, in: path, required: true}}
+  schemas: {Dag: {type: object}}
+"""
+    revision = SourceRevision(source, case["api_revision"], fingerprint)
+    result = extract_openapi(revision, document)
+    with db.extraction_worker(profile, "openapi", revision.revision_id, COMMIT, False) as worker:
+        extraction = db.complete_extraction(worker, result.to_storage_rows())
+    observed = query(db, """SELECT d.url,o.document_path,u.locator,u.anchor
+        FROM retrieval_unit u JOIN retrieval_extraction e ON e.id=u.extraction_id
+        JOIN documentation_openapi_observations o ON o.revision_id=e.openapi_revision_id
+        JOIN documentation_openapi_resources d ON d.id=o.resource_id
+        WHERE u.extraction_id=%s AND o.acquisition_run_id=%s ORDER BY o.document_path""",
+                     (extraction, case["run"]))
+    assert observed == [(url, path, "#/paths/~1Dags~1%7Bid%7D/get", None) for path in ("a", "z")]
+    assert query(db, """SELECT value,attribution FROM retrieval_identifier
+        WHERE extraction_id=%s AND kind='reference_name' ORDER BY ordinal""", (extraction,)) == [
+        ("Id", "inherited"), ("Dag", "local"),
+    ]
+    assert query(db, """SELECT count(*) FROM retrieval_chunk_slice
+        WHERE extraction_id=%s AND attribution='expanded_reference'""", (extraction,)) == [(1,)]
+
+
+GENERATION_SPEC = """openapi: 3.0.3
+info: {title: Synthetic API, version: '1'}
+servers: [{url: /api/v1}]
+paths:
+  /dags/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getDag
+      responses:
+        200:
+          description: Existing DAG
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Dag', nullable: true}}
+components:
+  parameters: {Id: {name: id, in: path, required: true}}
+  schemas: {Dag: {type: object, properties: {id: {type: string}}}}
+"""
+
+
+def _generation_fixture(db, package, release="3.4.1", *, viewer_body="", viewer_extra="", spec=GENERATION_SPEC):
+    item = {"package": package, "release": release}
+    with db.transaction() as cursor:
+        item["version"] = scalar(cursor, """INSERT INTO documentation_versions (package,version,base_url)
+            VALUES (%s,%s,'https://example.test') RETURNING id""", (package, release))
+        item["run"] = allocate_run(cursor, item["version"])
+        item["docs"] = []
+        for path, content in (
+            ("overview", '<section id="guide"><h1>Guide</h1><p>Use <code>timeout</code>.</p></section>'),
+            ("reference", f'<h1>REST API</h1><redoc>{viewer_body}</redoc>{viewer_extra}'),
+        ):
+            document = scalar(cursor, """INSERT INTO documentation_documents
+                (version_id,document_path,source_filename,title,url)
+                VALUES (%s,%s,%s,'Mutable title','https://example.test') RETURNING id""",
+                              (item["version"], path, path))
+            revision = scalar(cursor, """INSERT INTO documentation_revisions
+                (document_id,version_id,acquisition_run_id,content_html,content_text,content_hash,retrieved_at)
+                VALUES (%s,%s,%s,%s,'Fixture content',%s,now()) RETURNING id""",
+                              (document, item["version"], item["run"], content, digest_json(content)))
+            item["docs"].append((path, document, revision))
+        item["resource"] = scalar(cursor, """INSERT INTO documentation_openapi_resources (version_id,url)
+            VALUES (%s,'https://example.test/spec.yaml') RETURNING id""", (item["version"],))
+        item["api_revision"] = scalar(cursor, """INSERT INTO documentation_openapi_revisions
+            (resource_id,version_id,acquisition_run_id,openapi_version,path_count,content_yaml,content_hash,retrieved_at)
+            VALUES (%s,%s,%s,'3.0.3',1,%s,%s,now()) RETURNING id""",
+                                      (item["resource"], item["version"], item["run"], spec, digest_json(spec)))
+        observe(cursor, item, item["run"], "")
+    return item
+
+
+@pytest.fixture
+def generation_case(db):
+    return _generation_fixture(db, uuid4().hex)
+
+
+def _builder(db):
+    return RetrievalGenerationBuilder(db, ImplementationProvenance(COMMIT, True))
+
+
+@pytest.mark.parametrize(("viewer_body", "broken_spec"), [
+    ("<p>Additional unrepresented instructions.</p>", False),
+    ("", True),
+])
+def test_viewer_exclusion_requires_an_empty_shell_and_complete_operations(db, viewer_body, broken_spec):
+    spec = (GENERATION_SPEC.replace("\ncomponents:", "\n  /broken:\n    get: false\ncomponents:")
+            if broken_spec else GENERATION_SPEC)
+    case = _generation_fixture(db, uuid4().hex, viewer_body=viewer_body, spec=spec)
+    built = _builder(db).build(case["package"], case["release"])
+    assert built["viewer_checks"][0]["dispositions"][0]["outcome"] == "unresolved"
+    assert built["coverage_blockers"] >= 1
+    with pytest.raises(CheckViolation, match="incomplete or unapproved"):
+        db.validate_assembled_generation(built["generation_id"], built["manifest_digest"], html_audit=HTML_AUDIT)
+
+
+def test_assembly_policy_change_builds_new_manifest_with_same_bundles(db, generation_case, monkeypatch):
+    from include.repository_intelligence import retrieval_database
+
+    case = generation_case
+    builder = _builder(db)
+    first = builder.build(case["package"], case["release"])
+    monkeypatch.setattr(retrieval_database, "ASSEMBLY_POLICY", "test-policy-successor")
+    second = builder.build(case["package"], case["release"])
+    assert first["generation_id"] != second["generation_id"]
+    assert first["manifest_digest"] != second["manifest_digest"]
+    assert (second["extracted"], second["reused"]) == (0, 3)
+
+
+def test_airflow_retrieval_adapter_supplies_psycopg2_sessions(db):
+    from contextlib import closing
+    from dags.repository_intelligence_retrieval_generation import RetrievalPostgresHook
+    from psycopg2.extensions import connection as Psycopg2Connection, parse_dsn
+
+    hook = RetrievalPostgresHook(postgres_conn_id="isolated_retrieval_test")
+    with closing(hook._create_connection(parse_dsn(os.environ["RETRIEVAL_TEST_DSN"]))) as connection:
+        assert isinstance(connection, Psycopg2Connection)
+        connection.set_session(readonly=True)
+        with connection, connection.cursor() as cursor:
+            cursor.execute("SHOW transaction_read_only")
+            assert cursor.fetchone() == ("on",)
+
+
+def _generation_state(db, generation_id):
+    state, = query(db, """SELECT status,manifest_digest,validation_detail,finished_at
+        FROM retrieval_generation WHERE id=%s""", (generation_id,))
+    return state
+
+
+def _changed_acquisition(db, case):
+    with db.transaction() as cursor:
+        run = allocate_run(cursor, case["version"])
+        path, document, _ = case["docs"][0]
+        revision = scalar(cursor, """INSERT INTO documentation_revisions
+            (document_id,version_id,acquisition_run_id,content_html,content_text,content_hash,retrieved_at)
+            VALUES (%s,%s,%s,'<p>Changed evidence.</p>','Changed evidence.',%s,now()) RETURNING id""",
+                          (document, case["version"], run, "c" * 64))
+        updated = {**case, "docs": [(path, document, revision), case["docs"][1]]}
+        observe(cursor, updated, run, "-changed")
+    return run, revision
+
+
+def _retrieval_bytes(db):
+    return query(db, """SELECT sum(pg_total_relation_size(c.oid))::bigint FROM pg_class c
+        JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname='public' AND c.relkind='r' AND left(c.relname, 10)='retrieval_'""")[0][0]
+
+
+def test_generation_end_to_end_pinning_reuse_and_selective_rebuild(db, generation_case):
+    case = generation_case
+    corpus = DocumentationCorpus(db)
+    builder = _builder(db)
+    before = _retrieval_bytes(db)
+    snapshot = corpus.pin(case["package"], case["release"])
+    assert [member.kind for member in snapshot.members] == [SourceKind.HTML, SourceKind.HTML, SourceKind.OPENAPI]
+    assert len(snapshot.viewer_associations) == 2
+    first = builder.build_pinned(snapshot)
+    assert (first["status"], first["members"], first["extracted"], first["reused"]) == ("building", 3, 3, 0)
+    assert first["viewer_checks"][0]["confirmed"]
+    state, digest, detail, finished = _generation_state(db, first["generation_id"])
+    assert state == "building" and finished is None and digest == digest_json(detail["build"]["manifest"])
+    assert not detail["build"]["blockers"]
+    assert first["viewer_checks"][0]["dispositions"][0]["outcome"] == "excluded"
+    assert detail["build"]["manifest"]["assembly_policy"] == "snapshot-viewer-coverage-v2"
+    assert detail["build"]["implementation"] == {"git_commit": COMMIT, "implementation_dirty": True}
+    initial_bytes = _retrieval_bytes(db)
+    unchanged = acquire(db, case, "-unchanged")
+    second = builder.build(case["package"], "stable")
+    assert (second["acquisition_id"], second["extracted"], second["reused"]) == (unchanged, 0, 3)
+    reused_bytes = _retrieval_bytes(db)
+    changed, new_revision = _changed_acquisition(db, case)
+    third = builder.build(case["package"], case["release"])
+    assert (third["acquisition_id"], third["extracted"], third["reused"]) == (changed, 1, 2)
+    assert ("html", new_revision) in [(kind, revision) for kind, revision, *_ in
+                                      db.generation_coverage(third["generation_id"])]
+    pinned = builder.build(case["package"], case["release"], snapshot.acquisition_id)
+    assert pinned["generation_id"] == first["generation_id"] and pinned["reused_generation"]
+    assert corpus.pin(case["package"], case["release"]).acquisition_id == changed
+    assert db.current_publication(case["package"], case["release"]) == (changed, None)
+    assert not db.recover_interrupted("generation", first["generation_id"])
+    assert query(db, """
+        SELECT count(*) FROM retrieval_coverage_exception x
+        JOIN retrieval_coverage c ON c.id=x.coverage_id
+        JOIN retrieval_generation_member m ON m.extraction_id=c.extraction_id
+        WHERE m.generation_id=%s
+    """, (first["generation_id"],)) == [(0,)]
+    print("GENERATION_METRICS " + json.dumps({
+        "first": first, "unchanged": second, "changed": third,
+        "storage_bytes": [before, initial_bytes, reused_bytes, _retrieval_bytes(db)],
+    }, sort_keys=True))
+
+
+def test_generation_viewer_association_is_snapshot_specific(db, generation_case):
+    case, builder = generation_case, _builder(db)
+    first = builder.build(case["package"], case["release"])
+    with db.transaction() as cursor:
+        other = acquire(db, case, include_spec=False, cursor=cursor)
+        cursor.execute("""INSERT INTO documentation_openapi_observations
+            (acquisition_run_id,version_id,document_path,resource_id,revision_id,renderer)
+            VALUES (%s,%s,'overview',%s,%s,'redoc')""",
+                       (other, case["version"], case["resource"], case["api_revision"]))
+    later = builder.build(case["package"], case["release"])
+    assert later["extracted"] == 0 and later["reused"] == 3
+    assert first["viewer_checks"][0]["confirmed"]
+    assert not later["viewer_checks"][0]["confirmed"]
+    assert later["viewer_checks"][0]["dispositions"][0]["outcome"] == "unresolved"
+    assert later["viewer_checks"][0]["observed_openapi"] == []
+    with pytest.raises(CheckViolation, match="incomplete or unapproved"):
+        db.validate_assembled_generation(later["generation_id"], later["manifest_digest"], html_audit=HTML_AUDIT)
+    with db.transaction() as cursor:
+        cursor.execute("SELECT count(*) FROM retrieval_publication WHERE version_id=%s", (case["version"],))
+        assert cursor.fetchone()[0] == 0
+
+
+def test_generation_stable_is_highest_eligible_stored_release(db, generation_case):
+    case = generation_case
+    higher = _generation_fixture(db, case["package"], "3.10.0")
+    with db.transaction() as cursor:
+        cursor.execute("""INSERT INTO documentation_versions (package,version,base_url)
+            VALUES (%s,'4.0.0','https://example.test')""", (case["package"],))
+    corpus = DocumentationCorpus(db)
+    assert corpus.pin(case["package"], "stable").acquisition_id == higher["run"]
+    assert corpus.pin(case["package"], case["release"]).acquisition_id == case["run"]
+    with pytest.raises(ValueError, match="No eligible"):
+        corpus.pin(case["package"], case["release"], higher["run"])
+    with pytest.raises(ValueError, match="exact release"):
+        corpus.pin(case["package"], "stable", case["run"])
+
+
+def test_generation_retry_keeps_failed_attempt_and_reuses_successful_bundles(db, generation_case, monkeypatch):
+    case, builder = generation_case, _builder(db)
+    original = orchestration.extract_openapi
+
+    def broken(*args):
+        raise RuntimeError("Synthetic extractor failure")
+
+    monkeypatch.setattr(orchestration, "extract_openapi", broken)
+    with pytest.raises(RuntimeError, match="Synthetic"):
+        builder.build(case["package"], case["release"])
+    assert query(db, "SELECT status FROM retrieval_generation WHERE version_id=%s", (case["version"],)) == [
+        ("failed",)
+    ]
+    assert query(db, """SELECT status,error_detail FROM retrieval_extraction_attempt
+        WHERE openapi_revision_id=%s""", (case["api_revision"],)) == [
+        ("failed", "Synthetic extractor failure"),
+    ]
+    monkeypatch.setattr(orchestration, "extract_openapi", original)
+    retry = builder.build(case["package"], case["release"])
+    assert (retry["extracted"], retry["reused"]) == (1, 2)
+
+
+def test_generation_recovers_interrupted_sessions_without_timing_assumptions(db, generation_case):
+    case, builder = generation_case, _builder(db)
+    html_inputs, _ = html_profile(builder.manifests[SourceKind.HTML])
+    api_inputs, _ = openapi_profile(builder.manifests[SourceKind.OPENAPI])
+    html, api = (db.register_extraction_profile(**inputs) for inputs in (html_inputs, api_inputs))
+    with db.generation_worker(case["version"], case["run"], html, api) as worker:
+        worker[0].close()
+    with db.extraction_worker(api, "openapi", case["api_revision"], COMMIT, False) as attempt:
+        attempt[0].close()
+    retry = builder.build(case["package"], case["release"])
+    assert retry["recovered_generations"] == retry["recovered_attempts"] == 1
+    assert _generation_state(db, worker[1])[0] == "failed"
+    assert query(db, "SELECT status FROM retrieval_extraction_attempt WHERE id=%s", (attempt[1],)) == [("failed",)]
+
+
+def test_generation_concurrent_worker_is_busy_without_blocking_acquisition(db, generation_case, monkeypatch):
+    case, builder = generation_case, _builder(db)
+    entered, release = Event(), Event()
+    original = orchestration.extract_narrative_html
+
+    def pause(*args, **kwargs):
+        entered.set()
+        assert release.wait(10)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(orchestration, "extract_narrative_html", pause)
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(builder.build, case["package"], case["release"])
+        try:
+            assert entered.wait(10)
+            with pytest.raises(RuntimeError, match="already active"):
+                builder.build(case["package"], case["release"])
+            assert query(db, "SELECT pg_try_advisory_xact_lock(%s,%s)", (ACQUISITION_LOCK, case["version"])) == [(True,)]
+        finally:
+            release.set()
+        assert future.result(timeout=10)["members"] == 3
+
+
+def test_generation_persistence_rolls_back_after_partial_output(db, generation_case, monkeypatch):
+    case, builder = generation_case, _builder(db)
+    write = db._write_output
+
+    def broken(cursor, extraction_id, rows):
+        write(cursor, extraction_id, rows)
+        raise RuntimeError("Synthetic persistence interruption")
+
+    monkeypatch.setattr(db, "_write_output", broken)
+    with pytest.raises(RuntimeError, match="persistence interruption"):
+        builder.build(case["package"], case["release"])
+    assert query(db, """SELECT e.id FROM retrieval_extraction e JOIN documentation_revisions d
+        ON d.id=e.html_revision_id WHERE d.version_id=%s""", (case["version"],)) == []
+    assert query(db, """SELECT status FROM retrieval_extraction_attempt
+        WHERE html_revision_id=%s""", (case["docs"][0][2],)) == [("failed",)]
+
+
+def test_generation_manifest_is_order_independent_and_rejects_invalid_members(db, generation_case):
+    case, builder = generation_case, _builder(db)
+    built = builder.build(case["package"], case["release"])
+    _, digest, detail, _ = _generation_state(db, built["generation_id"])
+    members = [tuple(row[:3]) for row in detail["build"]["manifest"]["members"]]
+    profiles = query(db, """SELECT html_profile_id,openapi_profile_id FROM retrieval_generation
+        WHERE id=%s""", (built["generation_id"],))[0]
+    viewers = {revision: [case["api_revision"]] for _, _, revision in case["docs"]}
+    with db.generation_worker(case["version"], case["run"], *profiles) as worker:
+        with pytest.raises(ValueError, match="Duplicate"):
+            db.assemble_generation(worker, [*members, members[0]], viewers, {}, {})
+        with pytest.raises(ValueError, match="missing, unexpected"):
+            db.assemble_generation(worker, members[1:], viewers, {}, {})
+        with pytest.raises(ValueError, match="missing, unexpected"):
+            db.assemble_generation(worker, [*members[1:], ("html", -1, -1)], viewers, {}, {})
+        with pytest.raises(ValueError, match="associations"):
+            db.assemble_generation(worker, members, {}, {}, {})
+        assert db.assemble_generation(worker, list(reversed(members)), viewers, {}, {})[0] == digest
+        db.validate_generation(worker, html_audit=HTML_AUDIT)
+    state, validated_digest, sealed, _ = _generation_state(db, worker[1])
+    assert state == "validated" and validated_digest == digest_json(sealed)
+    assert sealed["build"]["digest"] == digest
+    evidence, = sealed["viewer_exclusions"]
+    assert (evidence["generation_id"], evidence["acquisition_id"], evidence["openapi_revision_id"]) == (
+        worker[1], case["run"], case["api_revision"],
+    )
+    assert evidence["diagnostic_key"] == "deferred-openapi-viewer" and evidence["operation_count"] == 1
+    assert query(db, "SELECT outcome FROM retrieval_coverage WHERE id=%s", (evidence["coverage_id"],)) == [
+        ("unsupported",),
+    ]
+    with pytest.raises(CheckViolation, match="validation is sealed"):
+        query(db, "UPDATE retrieval_generation SET validation_detail = validation_detail - 'viewer_exclusions' WHERE id=%s",
+              (worker[1],))
+    with pytest.raises(CheckViolation, match="membership is sealed"):
+        query(db, "DELETE FROM retrieval_generation_member WHERE generation_id=%s", (worker[1],))
+
+
+@pytest.mark.parametrize("field", ["coverage_id", "digest", "openapi_revision_id", "acquisition_id", "unrelated_html"])
+def test_database_rejects_forged_assembled_viewer_evidence(db, generation_case, field):
+    case = generation_case
+    if field == "unrelated_html":
+        case = _generation_fixture(db, uuid4().hex, viewer_extra='<object data="unrepresented.svg"></object>')
+    built = _builder(db).build(case["package"], case["release"])
+    _, _, detail, _ = _generation_state(db, built["generation_id"])
+    manifest = detail["build"]["manifest"]
+    if field == "acquisition_id":
+        manifest[field] = -1
+    else:
+        check = manifest["viewer_checks"][0]
+        if field == "unrelated_html":
+            assert check["dispositions"][0]["outcome"] == "unresolved"
+            check["dispositions"][0]["outcome"] = "excluded"
+        elif field == "openapi_revision_id":
+            check["observed_openapi"] = check["complete_openapi"] = [-1]
+        else:
+            check["dispositions"][0][field] = -1 if field == "coverage_id" else HASH
+    digest = digest_json(manifest)
+    detail["build"]["digest"] = digest
+    profiles, = query(db, """SELECT html_profile_id, openapi_profile_id FROM retrieval_generation WHERE id=%s""",
+                      (built["generation_id"],))
+    with db.generation_worker(case["version"], case["run"], *profiles) as worker:
+        connection, forged = worker
+        with connection, connection.cursor() as cursor:
+            cursor.execute("""UPDATE retrieval_generation SET manifest_digest=%s,validation_detail=%s WHERE id=%s""",
+                           (digest, Json(detail), forged))
+        with pytest.raises(CheckViolation, match="viewer or build evidence"):
+            db.validate_generation(worker, html_audit=HTML_AUDIT)
+
+
+def test_viewer_evidence_cannot_transfer_between_generations(db, generation_case):
+    case = generation_case
+    builder = _builder(db)
+    first = builder.build(case["package"], case["release"])
+    db.validate_assembled_generation(first["generation_id"], first["manifest_digest"], html_audit=HTML_AUDIT)
+    _, _, sealed, _ = _generation_state(db, first["generation_id"])
+    acquire(db, case, "-subsequent")
+    second = builder.build(case["package"], case["release"])
+    _, _, new, _ = _generation_state(db, second["generation_id"])
+    stolen = {**sealed, "build": new["build"]}
+    with pytest.raises(CheckViolation, match="viewer or build evidence"):
+        query(db, """UPDATE retrieval_generation SET status='validated',finished_at=now(),
+                      manifest_digest=%s,validation_detail=%s WHERE id=%s""",
+              (digest_json(stolen), Json(stolen), second["generation_id"]))
+    with pytest.raises(CheckViolation, match="policy evidence is sealed"):
+        query(db, "UPDATE retrieval_generation SET validation_detail='{}' WHERE id=%s", (second["generation_id"],))
+    db.validate_assembled_generation(second["generation_id"], second["manifest_digest"], html_audit=HTML_AUDIT)
+
+
+def test_generation_relevant_implementation_changes_regenerate_only_affected_kind(db, generation_case):
+    case, builder = generation_case, _builder(db)
+    first = builder.build(case["package"], case["release"])
+    manifests = {kind: dict(files) for kind, files in builder.manifests.items()}
+    manifests[SourceKind.HTML]["retrieval_html.py"] += b"\n# synthetic changed implementation"
+    revised = RetrievalGenerationBuilder(db, builder.implementation, manifests=manifests)
+    second = revised.build(case["package"], case["release"])
+    assert first["generation_id"] != second["generation_id"]
+    assert (second["extracted"], second["reused"]) == (2, 1)

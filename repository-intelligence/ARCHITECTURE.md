@@ -787,12 +787,31 @@ baseline.
 
 Use current database queries to verify subsequent corpus state.
 
-## 14. Planned retrieval architecture
+## 14. Retrieval architecture
 
 Status: Retrieval storage (5.5.5.6) deployed and validated.
 The common extraction contract, chunk builder, and HTML extractors
-through release notes (5.5.5.7.5) are accepted. OpenAPI extraction and
-initial publication are pending.
+through release notes (5.5.5.7.5) and OpenAPI extraction (5.5.5.7.6)
+and generation construction (5.5.5.7.7) are accepted. The effective
+corpus extraction audit (5.5.5.7.8) and coverage remediation
+(5.5.5.7.9.2) are accepted. Eight successor generations passed the
+final audit, were validated (5.5.5.7.9.3), and were published
+(5.5.5.7.10). Snapshot selection reports ready for all eight releases.
+
+A retrieval build pins one eligible acquisition and its revision membership.
+It persists reusable extraction bundles independently, then assembles
+membership and a build manifest atomically. Assembled generations remain
+building until separate validation. Assembly policy versions participate
+in generation reuse and manifest identity. Snapshot-specific viewer
+exclusions preserve the original extraction evidence and require
+complete associated operation membership. PostgreSQL rechecks the
+exact pinned association, evidence digest, and operation coverage and
+seals the generation-specific exclusion evidence with validation.
+Release-scoped builder ownership uses its own advisory lock. Publication
+uses the version-specific acquisition lock and compares both the latest
+eligible acquisition and the expected active generation. The pointer
+and initial publication timestamp commit together. A retry of the
+already active candidate preserves its publication timestamps.
 
 The [retrieval report](reports/documentation-retrieval.md) records the approved
 requirements, experimental defaults, and open implementation decisions. The
@@ -922,19 +941,13 @@ Do not discard original HTML or YAML after chunk generation.
 
 ### 14.6 Baseline search
 
-Use PostgreSQL full-text search as the initial retrieval baseline.
-
-Potential PostgreSQL capabilities include:
-
-- `tsvector`
-- `tsquery`
-- GIN indexes
-- Weighted search fields
-- Phrase matching
-- Relevance ranking
-
-These are candidate implementation mechanisms, not approved
-final schema decisions.
+Steps 5.5.5.8–10 use English `plainto_tsquery` and a GIN expression
+index on chunk text. A single statement joins current publications to
+generation members. Exact identifier equality uses the existing MD5
+index with a full value recheck. Local identifiers rank above other
+identifier hits, then text matches. Local slices and normalized
+`ts_rank_cd` favor direct evidence. Each generation contributes at most
+one passage per unit before the global limit.
 
 Evaluate conventional linguistic search behavior against
 technical documentation requirements.
@@ -1017,7 +1030,12 @@ Any proposed embedding architecture should address:
 Do not introduce a separate vector database without demonstrating
 why existing PostgreSQL infrastructure is insufficient.
 
-## 15. Planned documentation gap analysis
+## 15. Initial documentation gap analysis
+
+`dashboard/assessments.json` stores AI-assisted interpretations, issue and
+comment references, release-specific queries and selected chunk IDs.
+The dashboard checks those IDs against live results and flags missing
+matches. Live searches do not classify gaps. Human validation is pending.
 
 ### 15.1 Evidence model
 
@@ -1086,7 +1104,11 @@ Failure to retrieve relevant documentation can indicate:
 These possibilities must be distinguished before confirming
 a documentation gap.
 
-## 16. Planned reporting and presentation
+## 16. Reporting and presentation
+
+The local Streamlit container uses read-only PostgreSQL sessions for
+repository health, recurring problems, documentation search and gap
+assessments. It reuses the analytical SQL and Python search interface.
 
 ### 16.1 Internal analytical reports
 
@@ -1390,10 +1412,9 @@ Rationale:
 
 ### Retrieval
 
-- Searchable retrieval has not yet been implemented.
-- Plain text extraction loses structural information.
-- Chunking behavior has not yet been finalized.
-- Technical identifier search performance is unknown.
+- English full-text matching requires query terms within a single chunk.
+- Some older acquisitions lack observed source URLs.
+- Representative search checks are complete. Formal evaluation is deferred.
 - Embedding usefulness has not yet been evaluated.
 
 ### Validation

@@ -2,25 +2,22 @@
 
 ## 1. Current checkpoint
 
-Last updated: December 11, 2026
+Last updated: December 12, 2026
 
 | Item | Value |
 |---|---|
 | Branch | `repository-intelligence` |
-| Implementation commit | `86bdddd` |
 | Completed milestone | 5.5.4 — Documentation storage and metadata |
 | Current milestone | 5.5.5 — Searchable documentation retrieval |
-| Completed steps | 5.5.5.1 through 5.5.5.6 — Corpus inspection, extraction designs, provenance, and deployed retrieval storage |
-| Next objective | 5.5.5.7.6 — OpenAPI extraction |
+| Completed steps | Through 5.5.5.10 — Documentation search accepted |
+| Dashboard | All four pages passed initial visual inspection |
+| Next portfolio objective | Prepare the Mintlify walkthrough using clearly labeled candidate findings |
 | Target repository | `apache/airflow` |
 | Repository ID | 33884891 |
 
-The implementation working tree was clean following commit `86bdddd`.
-
-Project context files were created after that implementation checkpoint.
-
-Verify the current branch, working tree, runtime environment, and
-database state before beginning additional work.
+The five AI-assisted gap assessments await human validation. Start with
+transaction reconnect failures when reviewing the evidence. Reuse existing
+checks unless the relevant implementation, data or environment changes.
 
 ## 2. Required reading
 
@@ -632,31 +629,22 @@ documentation gap.
 
 The [retrieval report](reports/documentation-retrieval.md) records the
 approved extraction and provenance contracts, deployed storage, and
-validation. The controlled acquisition selected Airflow 3.4.1 run 34
-with 240 observed URLs. Retrieval remains pending for all releases
-until validated generations are available. Steps 5.5.5.7.1 through
-5.5.5.7.5 are accepted. Release-note extraction separates subject
-release from documentation release and was validated on all eight
-stored release-note pages and in isolated PostgreSQL. Step 5.5.5.7.6
-is next.
+validation. Successor generations 9–16 are published for the eight
+pinned releases. Snapshot selection reports ready for all eight,
+including Airflow 3.4.1 acquisition 34. The
+[whole-corpus audit](reports/documentation-retrieval-audit.md)
+traces all 275 findings and the sealed validation evidence. Original
+generations 1–8 remain unpublished and available for replay. Use the
+[local dashboard](README.md#local-dashboard) for the portfolio demonstration.
+Formal retrieval evaluation remains deferred under the
+[portfolio delivery order](ROADMAP.md#portfolio-delivery-order).
 
 ## 16. Open implementation decisions
 
 The following decisions remain open:
 
-- Retrieval table schema.
-- Physical key encoding and chunk generation algorithm.
 - Tuning experimental size limits and context inheritance.
-- Heading hierarchy storage representation.
-- Table serialization.
-- Code block representation.
-- Concrete OpenAPI reference resolver behavior for unsupported structures.
-- Search field weighting.
-- PostgreSQL text search configuration.
-- Exact identifier indexing and query implementation.
-- Search ranking strategy.
-- Retrieval index maintenance.
-- Atomic publication mechanism and generation retention.
+- Ranking refinements based on observed failures.
 - Evaluation fixture selection and held-out set stewardship.
 
 Do not treat candidate approaches in `ARCHITECTURE.md`
@@ -730,7 +718,8 @@ Unindexed resources may require additional discovery.
 
 ### Retrieval
 
-Searchable retrieval is not yet implemented.
+English full-text search requires all non-stopword terms in one chunk.
+Older acquisitions can lack observed source URLs.
 
 Do not assume preliminary flattened text preserves
 sufficient technical structure for effective retrieval.
@@ -804,8 +793,9 @@ Pause for review when:
 
 Do not require confirmation after every routine command.
 
-Do not execute an entire milestone without intermediate
-architectural review.
+Combine related checkpoints and review the working result. Seek approval
+before major architectural changes. Focus tests on primary functionality
+and significant integrity risks. Consolidate documentation at major milestones.
 
 Explain important findings and tradeoffs in clear technical
 language.

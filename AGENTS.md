@@ -137,6 +137,18 @@ Do not modify existing tests merely to conceal implementation failures.
 
 ## Repository Intelligence Pipeline
 
+### Portfolio delivery
+
+- Prioritize visible end-to-end results. Use the simplest reasonable
+  solution within the existing architecture, dependencies and infrastructure.
+- Combine related checkpoints into one reviewable outcome. Reuse verified
+  findings unless a component changed or new evidence warrants inspection.
+- Test primary workflows and significant integrity risks. Preserve existing
+  safeguards, completed work and independent database verification.
+- Defer uncommon edge cases and optional optimizations to the short
+  backlog in `repository-intelligence/ROADMAP.md`.
+- Keep reports concise. Consolidate context updates at major milestones.
+
 ### Analytical principles
 
 - Distinguish observations from interpretations.

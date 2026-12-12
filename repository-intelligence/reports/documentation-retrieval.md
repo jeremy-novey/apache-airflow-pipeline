@@ -1442,3 +1442,434 @@ source release and distinct subject release, subject date, ancestor
 citation, GitHub link kind, and inherited context after sealing.
 No live storage writes, publication, OpenAPI extraction, or whole-corpus
 HTML audit were performed.
+
+## OpenAPI operation extraction — 5.5.5.7.6
+
+The [operation extractor](../../airflow/include/repository_intelligence/retrieval_openapi.py)
+emits common retrieval rows for one stored specification revision.
+The [YAML loader](../../airflow/include/repository_intelligence/retrieval_openapi_yaml.py)
+and [local reference resolver](../../airflow/include/repository_intelligence/retrieval_openapi_refs.py)
+are independent of PostgreSQL, Airflow, and network access. Register
+the `openapi-v1` fingerprint using all three modules and the common
+extraction, identity, and chunking modules in the implementation manifest.
+
+### Implementation decisions
+
+- The safe loader checks UTF-8 bytes before parsing and counts
+  collection depth and scalar and collection inputs before construction.
+  Defaults are 2 MiB, depth 64, 150,000 nodes, and zero alias expansion.
+  The versioned configuration can allow bounded nonrecursive alias
+  expansion. Reject duplicate lexical keys, unsafe tags, and nonfinite
+  numbers. Use JSON-compatible implicit scalars and preserve lexical
+  mapping keys, including response codes.
+- Create one unit for each recognized operation. Allocate identity
+  from version-scoped specification resource, canonical method, and
+  literal path. Keep occurrence and definition pointers distinct.
+  Retain exact `operationId`, path, parameter, media, and reference
+  occurrences. Derive server-qualified paths separately from literal
+  paths. Explicit empty operation security overrides inheritance.
+  Anonymous and combined security alternatives retain their authored
+  shape. Parameter overrides compare exact name and location.
+- Resolve local pointers once per authored reference with percent
+  decoding followed by JSON Pointer token decoding. Record resolution,
+  target kind, and expansion separately. Traverse wrapper chains up to
+  16 hops. Expand a maximum of one schema hop using a shared
+  2,000-character summary budget per operation in stored source order.
+  Record cycle edges, budget truncation, and repeat use without
+  downgrading successful resolution. Preserve exact reference text and
+  resolved names even without a summary.
+- Preserve authored schema compositions, request and response payload
+  shapes, distinct media variants, examples, and defaults. Diagnose
+  unsupported 3.0 reference siblings and unsupported schema bases.
+  Retain the raw evidence for owner review. A 3.1 schema sibling remains
+  authored schema content. Schema summaries are supporting projections
+  inside operations. No standalone schema units are generated.
+- The common builder retains structured blocks and splits at safe
+  operation boundaries or prose boundaries. Inherited server, parameter,
+  and security context stays separate from local evidence. Summaries
+  are attributed as expanded references. Exact endpoint, example, and
+  explicit Markdown code literals stay available at unit level.
+- The specification URL comes from the observed resource identity.
+  Associated page URLs and paths remain acquisition-scoped and are
+  assembled by joining the existing observation records. The extractor
+  does not fingerprint or persist the current page association set as
+  revision identity. Operation pointers are internal locators.
+
+### Effective corpus verification
+
+Select the 14 YAML revisions through the effective snapshot query and
+OpenAPI observation join recorded above. Run against a read-only
+transaction. Independently use `yaml.safe_load` to enumerate literal
+`paths`, recognized method keys, and authored `$ref` sites. Compare the
+exact method/path set and the independent reference counts to the
+extractor's output. Extract each revision twice and compare canonical
+storage rows.
+
+| Documentation release | Specification | Revision | Paths | Operations | Identifiers | Chunks | Resolved refs | Wrapper expansions | Schema summaries | Budget-limited uses | Cycle edges | Unsupported |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2.10.5 | Public | 16 | 62 | 89 | 3,789 | 89 | 701 | 525 | 180 | 2 | 0 | 4 |
+| 2.11.0 | Public | 15 | 62 | 89 | 3,789 | 89 | 701 | 525 | 180 | 2 | 0 | 4 |
+| 3.0.6 | Auth | 13 | 3 | 4 | 87 | 4 | 14 | 0 | 11 | 0 | 0 | 0 |
+| 3.0.6 | Public | 14 | 72 | 99 | 3,744 | 99 | 615 | 0 | 306 | 2 | 0 | 0 |
+| 3.1.7 | Auth | 11 | 3 | 4 | 95 | 4 | 16 | 0 | 11 | 0 | 0 | 0 |
+| 3.1.7 | Public | 12 | 78 | 108 | 4,264 | 114 | 682 | 0 | 329 | 5 | 0 | 0 |
+| 3.2.1 | Auth | 9 | 3 | 4 | 95 | 4 | 16 | 0 | 11 | 0 | 0 | 0 |
+| 3.2.1 | Public | 10 | 79 | 110 | 4,384 | 121 | 701 | 0 | 337 | 1 | 0 | 0 |
+| 3.3.1 | Auth | 7 | 3 | 4 | 95 | 4 | 16 | 0 | 11 | 0 | 0 | 0 |
+| 3.3.1 | Public | 8 | 88 | 128 | 5,165 | 146 | 824 | 0 | 393 | 1 | 0 | 0 |
+| 3.4.0 | Auth | 5 | 3 | 4 | 95 | 4 | 16 | 0 | 11 | 0 | 0 | 0 |
+| 3.4.0 | Public | 6 | 94 | 134 | 5,753 | 153 | 971 | 0 | 412 | 2 | 3 | 0 |
+| 3.4.1 | Auth | 17 | 3 | 4 | 95 | 4 | 16 | 0 | 11 | 0 | 0 | 0 |
+| 3.4.1 | Public | 18 | 94 | 134 | 5,763 | 154 | 971 | 0 | 412 | 2 | 3 | 0 |
+| Total | 14 | | 647 | 915 | 37,213 | 989 | 6,260 | 1,050 | 2,615 | 17 | 6 | 8 |
+
+Every specification had zero extraction failures and unexplained
+coverage candidates. Resolved references and cycle edges count authored
+sites. Wrapper expansions, schema summary blocks, and budget-limited
+uses count operation-level output, so the same authored reference can
+appear in several operations. A partial summary counts as a summary
+block and as a budget-limited use. The eight unsupported findings are
+four substantive 3.0 `$ref` siblings in each historic public spec.
+Their authored sibling evidence remains available and requires the
+established disposition process before publication. Empty callback
+maps are accounted for as intentional exclusions.
+
+### Representative operations
+
+- **2.10.5 GET `/dags/{dag_id}/dagRuns`.** The literal path remains
+  distinct from `/api/v1/dags/{dag_id}/dagRuns`. The `dag_id`
+  parameter is inherited from the path's `DAGID` reference, while
+  `limit` and `offset` are operation-local.
+- **3.0.6 POST `/api/v2/dags/{dag_id}/dagRuns`.** The explicit
+  `trigger_dag_run` operation ID, OAuth security declaration,
+  local path parameter, JSON request schema, and response variants
+  remain separately attributable.
+- **3.4.1 PATCH `/api/v2/dags/{dag_id}/dagRuns`.** The operation ID
+  `bulk_dag_runs` retains its typed request and response references
+  and separate OAuth2 and HTTP Bearer alternatives.
+- **3.4.1 POST `/auth/token`.** The request retains JSON and
+  form-encoded variants. The response includes the documented
+  415 representation.
+- **Recursive asset schemas.** The 3.4.0 and 3.4.1 public revisions
+  retain resolved back edges involving `AssetExpressionAll` and
+  `AssetExpressionAny`. The cycle record terminates expansion,
+  preserving the authored pointers and composition.
+
+### Validation and limits
+
+From `airflow`, run `python -B -m pytest -p no:cacheprovider -q
+tests/test_retrieval_openapi.py` for the 26 targeted cases. For the
+combined suite, use the isolated PostgreSQL 16 procedure with
+`RETRIEVAL_TEST_DSN`, adding the release-note, Python API,
+configuration, narrative, chunking, storage, synchronizer, checkpoint,
+GitHub retry, and pagination test files. All 227 tests passed. The
+OpenAPI storage fixture sealed a synthetic operation and verified its
+observed resource URL, two originating document associations, internal
+operation locator, and inherited, local, and expanded evidence.
+
+The checks do not establish full specification conformance or runtime
+behavior. Callbacks, webhooks, external references, unsupported reference
+bases, and opaque schema semantics remain outside initial extraction.
+Schema summary budgets and source order need retrieval evaluation.
+Whole-corpus generation, audit, and publication remain pending.
+
+## Generation orchestration and persistence — 5.5.5.7.7
+
+### Snapshot selection and reuse
+
+`DocumentationCorpus.pin` reads one consistent acquisition ledger view
+under read-only REPEATABLE READ. An exact release defaults to its latest
+successful acquisition that includes OpenAPI. An explicit acquisition ID
+pins an eligible historical acquisition for that release. `stable` selects
+the highest numeric release with an eligible stored acquisition for the
+package. It makes no external release lookup. The pin records one HTML
+revision per acquisition item, one observed specification revision per
+OpenAPI resource, and the observed page associations. It rejects missing
+or conflicting membership. The builder reads individual revision bodies
+by pinned revision, source, version, and recorded content hash. It uses
+the stable document path for HTML title fallback because the source table
+title can change.
+
+The HTML and OpenAPI profiles include the parser and extraction settings
+and the digest of the corresponding implementation files. Common identity,
+representation, chunking, and orchestration files affect both profiles.
+An extractor-specific change affects only that source kind. Git commit
+and relevant dirty state are build and attempt provenance. They are
+separate from reuse inputs. The builder obtains them from the checkout or
+requires both explicit values when the runtime mount lacks Git metadata.
+
+### Transactions, ownership, and coverage
+
+One builder per release holds a session advisory lock in namespace
+`741005`. That lock leaves existing acquisition and publication coordination
+in namespace `741001` available. Generation worker ownership uses
+`741003` and extraction worker ownership uses `741002`. Recovery acquires
+the corresponding released ownership lock before failing interrupted work.
+Elapsed time plays no role. A failed attempt retains error evidence and a
+retry can reuse bundles already sealed in earlier transactions. Each new
+bundle writes its units, blocks, chunks, identifiers, and diagnostics and
+completes the attempt in one transaction.
+
+Membership insertion and the build manifest commit together. The writer
+compares proposed members against the expected revision view, profile,
+and completed output. The digest covers ordered member identities and
+output digests, profile fingerprints, the pinned acquisition, and observed
+viewer associations. Timings and Git metadata sit alongside the digest
+inputs. The existing building-to-validated transition retains the build
+record and applies its separate validation checks. The active publication
+pointer and publication history distinguish active and previously published
+generations. Identical build requests reuse the assembled generation.
+
+Viewer markers remain in the revision extraction diagnostics. The
+manifest records whether the pinned acquisition associates such a page
+with a specification that yielded searchable operations. A later
+acquisition can change the association while reusing both revision
+extractions. Viewer evidence and substantive OpenAPI findings remain
+available for coverage remediation. The eight historical OpenAPI 3.0
+reference-sibling findings remain subject to explicit review.
+
+The unscheduled Airflow DAG
+`repository_intelligence_retrieval_generation` uses the existing
+`repository_intelligence_db` connection and a single build task for
+`apache-airflow`. It accepts `release`, optional `acquisition_id`, and
+the two provenance parameters for mounts without Git metadata. Its
+construction path leaves complete builds in `building` and reports
+extraction, reuse, recovery, and coverage counts. Validation and
+publication are separate operations.
+
+### Reproduce isolated validation
+
+Use the dedicated PostgreSQL 16 database procedure above and point
+`RETRIEVAL_TEST_DSN` at that test database. From `airflow`, run:
+
+```sh
+python -B -m pytest -p no:cacheprovider -q -s tests/test_retrieval_storage.py -k generation_end_to_end
+python -B -m pytest -p no:cacheprovider -q \
+  tests/test_retrieval_generation.py tests/test_retrieval_openapi.py \
+  tests/test_retrieval_html_release_notes.py tests/test_retrieval_html_python.py \
+  tests/test_retrieval_html_configuration.py tests/test_retrieval_html.py \
+  tests/test_retrieval_chunking.py tests/test_retrieval_storage.py \
+  tests/test_synchronizer.py tests/test_checkpoints.py \
+  tests/test_github_retry.py tests/test_github_pagination.py
+```
+
+The combined run passed **239 tests**. The new cases exercised acquisition
+pinning, stable selection, HTML and OpenAPI dispatch, changing viewer
+associations, selective invalidation, partial failure, ownership release,
+concurrent builders, transactional rollback, manifest determinism,
+membership rejection, preserved coverage blockers, and Airflow parsing
+and parameter validation.
+
+### Measured workload
+
+The synthetic workload used two HTML revisions and one OpenAPI revision
+observed through two pages. Each generation had three members. One
+fixture viewer and one substantive OpenAPI reference-sibling finding
+remained recorded, with zero approved exceptions. Current publication
+remained pending.
+
+| Acquisition | Extracted | Reused | Extraction | Bundle persistence | Retrieval relation bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before first build | | | | | 491,520 |
+| Initial | 3 | 0 | 63.37 ms | 34.10 ms | 843,776 |
+| Unchanged | 0 | 3 | 0 ms | 0 ms | 843,776 |
+| One changed HTML revision | 1 | 2 | 0.43 ms | 6.07 ms | 843,776 |
+
+Extraction time measures extractor calls. Persistence time measures
+bundle writes through commit. Both exclude manifest assembly, connection
+setup, and conversion to storage rows. Relation totals include indexes
+and TOAST. PostgreSQL had allocated capacity for the additional rows in
+the unchanged and changed builds. This fixture establishes selective
+reuse and recovery behavior. Whole-corpus duration, storage growth, and
+coverage disposition remain unmeasured. The DAG was parsed in the
+existing Airflow runtime image and the builder ran against the isolated
+database.
+
+## Whole-corpus extraction audit — 5.5.5.7.8
+
+The owner accepted generation orchestration before the live audit. The
+[detailed audit](documentation-retrieval-audit.md) records the pinned
+snapshots, execution and query procedures, quantitative results, and
+coverage evidence for the next review.
+
+Eight sequential builds assembled all 1,813 HTML and 14 OpenAPI
+revisions into 65,958 units and 62,082 chunks. The successful Airflow
+tasks took 313.47 seconds in total. The retrieval relations occupied
+416,980,992 bytes after the builds. A same-snapshot repeat returned
+the original 3.4.1 generation and digest with unchanged bundle and
+attempt counts.
+
+Coverage review remains open for 227 tab labels, 26 embedded objects,
+14 viewer shells with confirmed same-snapshot OpenAPI associations, and
+eight historical OpenAPI 3.0 reference-sibling findings. The audit found
+zero failed coverage records, missing members, unexplained candidates,
+or searchable units without chunks. Publication selection remains pending
+for all eight releases.
+
+## Coverage remediation and successor generations — 5.5.5.7.9.2
+
+The [detailed audit](documentation-retrieval-audit.md) records the
+approved dispositions, tests, reproducible comparisons, and successor
+provenance. The HTML profile now preserves instructional tab bindings
+and visual-only diagram limitations. The OpenAPI profile keeps ignored
+3.0 sibling values in authored evidence and excludes them from effective
+schema projections. The versioned assembly policy accounts for empty
+viewer shells only with complete pinned operation coverage.
+
+Generations 9–16 rebuilt all 1,827 revision bundles in 313.13 seconds of
+Airflow task time. Each generation has the same source membership as
+its original. The successors have 66,053 units and 62,178 chunks.
+Identifier and literal occurrence multisets matched exactly. All 275
+original findings have verified dispositions, including the 14 viewer
+exclusions recorded in the manifests. The live retrieval relations now
+occupy 830,857,216 bytes with both sets retained.
+
+The complete isolated regression suite yielded 296 passes and one
+failure in the unchanged example retry assertion for the documentation
+acquisition DAG. The remediation and psycopg2 adapter tests passed.
+No successor was validated or published. The existing PostgreSQL
+validation guard still checks raw extraction findings and must be
+reconciled with generation-scoped viewer dispositions during final
+validation.
+
+## Final coverage audit and validated successors — 5.5.5.7.9.3
+
+The [final audit](documentation-retrieval-audit.md) documents the retry
+test correction, verified pre-migration backup, repeatable PostgreSQL
+migration, and sealed validation results. The complete isolated regression
+suite passed 303 tests. The stale retry check had read DAG defaults
+instead of enforcing the effective task policy.
+
+PostgreSQL now derives and verifies each viewer exclusion against the
+exact generation, pinned acquisition item, source and specification
+revisions, diagnostic digest, assembly policy, and complete operation
+coverage. The raw HTML diagnostics remain immutable, and the validation
+guard seals the matching exclusion evidence.
+
+Successors 9–16 were validated after all 1,827 pinned revisions,
+915 OpenAPI operations, 275 original findings, 14 viewer exclusions,
+and 26 visual-only diagram limitations were reconciled. The original
+eight generations and their manifests remain intact. No generation has
+been published. Retrieval continues to report pending for all eight
+releases.
+
+## Initial generation publication — 5.5.5.7.10
+
+On December 11, 2026, live preflight matched all eight validated
+successors to their latest eligible acquisitions. All eight selection
+rows initially returned the pinned acquisition and a null active
+generation. The preflight matched the stored profile fingerprints
+and `snapshot-viewer-coverage-v2` policy, recomputed the build and
+validation digests, and compared the 14 sealed viewer exclusions to
+the PostgreSQL verification view. The generation validation and
+membership guards were enabled and the migration definitions matched
+the verified deployment digests. No acquisition had been superseded.
+
+Publication called `RetrievalDatabase.publish(version_id, candidate_id, None)`
+once per release, using the existing Airflow retrieval PostgreSQL hook
+in the scheduler runtime. The command repeated preflight before the
+first write, checked the exact selection before each call, and stopped
+the sequence on any result other than `published`. The interface used
+one transaction per release, acquiring the same version-specific
+advisory lock as acquisition and checking the latest eligible
+snapshot and expected active generation under that lock. It committed
+the pointer and initial generation timestamp together.
+
+| Release | Version ID | Acquisition | Generation | First published (EST) | Validation manifest digest | HTML | OpenAPI | Units | Chunks |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2.10.5 | 21 | 23 | 9 | 18:52:50.865107 | `7b0765d375bc2cfde40322678c900ca9cd8535169a9ea3b08fff6b11d69011ab` | 246 | 1 | 11819 | 11179 |
+| 2.11.0 | 20 | 22 | 10 | 18:52:50.897552 | `3f9f0df00380ab475a6c9a0bac9456e556155f5ef5ac7a5a472dad4cb9be6148` | 246 | 1 | 11859 | 11213 |
+| 3.0.6 | 19 | 21 | 11 | 18:52:50.930314 | `66d715f1505772a125ee4cb3771659bc604f4cface23f921be781827b9a60b6a` | 197 | 2 | 5086 | 4712 |
+| 3.1.7 | 18 | 20 | 12 | 18:52:50.967478 | `f5c3e4dfe45902af794c990f9d2929b239e6dce951816158852e01200935299e` | 204 | 2 | 5812 | 5405 |
+| 3.2.1 | 17 | 19 | 13 | 18:52:51.017019 | `03a0203fc7e11594be294520fd3e7553d4460835a0e5d81985e72a669be5e944` | 209 | 2 | 6430 | 6003 |
+| 3.3.1 | 16 | 18 | 14 | 18:52:51.051202 | `1ffc9b6f8248584a31e55aea3d780e1417a0e2f434ef03d48c09198d2a3de28b` | 231 | 2 | 7595 | 7141 |
+| 3.4.0 | 5 | 33 | 15 | 18:52:51.081768 | `749cf66fcb4c3bfc8b495c0df0305ee716acf67dd5c6f0c58dc7c063c1f11c6b` | 240 | 2 | 8637 | 8176 |
+| 3.4.1 | 28 | 34 | 16 | 18:52:51.112486 | `0963ebe6ea3b4cc2453d6b46128dbea9fd6c7c6d832457c1aafe44a5889ee18f` | 240 | 2 | 8815 | 8349 |
+
+Each selection row now returns the intended acquisition and generation,
+indicating **ready**. Active coverage has zero missing members.
+The published memberships reconcile to **1,827 revisions, 66,053 units,
+and 62,178 chunks**. All sixteen build and validation records retained
+their original digests. Original generations 1–8 remain in building
+state with no publication timestamps. The source ledger, four profiles,
+3,654 extraction attempts, 3,654 extraction bundles, 3,654 generation
+memberships, and 364,444 raw coverage rows matched their prepublication
+counts and content checksums. The coverage-exception table remains empty.
+
+A controlled second request for Airflow 3.4.1 repeated the same candidate
+and original expected-active value. It returned `published` and preserved
+both timestamp fields at **December 11, 2026, 18:52:51.112486 EST**.
+This checks retry after a successful write with the initial request's
+comparison value, as when a caller misses the first response.
+
+### Isolated verification and reproduction
+
+The combined test suite passed **305 tests** on isolated PostgreSQL 16
+using the existing runtime and the test invocation above. The existing
+compare-and-swap integration test already checks acquisition lock
+coordination, stale snapshots, concurrent candidates, and active
+generation comparison. The new tests reject building and failed
+generations and inject an interruption between writing the active
+pointer and writing the first publication timestamp. A reader on a
+separate connection sees pending during the interrupted transaction,
+rollback leaves no pointer or timestamp, and the successful retry
+publishes both. Repeating the successful request preserves both
+timestamps and the sealed validation evidence.
+
+The live command used the scheduler container and the existing
+operational connection. The Python calls below show the publication
+sequence. Before invoking them, repeat the preflight against the
+published mapping and expected starting state. Each call checks for
+supersession again inside its transaction.
+
+```python
+from airflow.models.connection import Connection
+from dags.repository_intelligence_retrieval_generation import RetrievalPostgresHook
+from include.repository_intelligence.retrieval_database import RetrievalDatabase
+
+connection = Connection.get_connection_from_secrets("repository_intelligence_db")
+hook = RetrievalPostgresHook(postgres_conn_id="repository_intelligence_db", connection=connection)
+db = RetrievalDatabase(hook.get_conn)
+for version_id, candidate_id in ((21, 9), (20, 10), (19, 11), (18, 12),
+                                 (17, 13), (16, 14), (5, 15), (28, 16)):
+    state = db.publish(version_id, candidate_id, None)
+    if state != "published":
+        raise RuntimeError(f"Stop before the next release: generation {candidate_id}: {state}")
+```
+
+The Python was passed on standard input to
+`docker exec -i airflow_daa7a6-scheduler-1 python -u -`.
+The repeat called `db.publish(28, 16, None)` and compared
+`retrieval_publication.published_at` and
+`retrieval_generation.first_published_at` before and after.
+Use the final audit's checks for validation digests, profile
+fingerprints, generation evidence, and row-content checksums.
+Use these read-only queries for publication state and counts.
+
+```sql
+SET LOCAL timezone = 'America/New_York';
+WITH units AS (SELECT extraction_id,count(*) AS n FROM retrieval_unit GROUP BY 1),
+     chunks AS (SELECT extraction_id,count(*) AS n FROM retrieval_chunk GROUP BY 1)
+SELECT c.version, c.version_id, c.acquisition_id, c.generation_id, g.status,
+       p.published_at, g.first_published_at, g.manifest_digest,
+       count(*) FILTER (WHERE e.html_revision_id IS NOT NULL) AS html,
+       count(*) FILTER (WHERE e.openapi_revision_id IS NOT NULL) AS openapi,
+       sum(coalesce(u.n,0)) AS units, sum(coalesce(k.n,0)) AS chunks
+FROM retrieval_current_publication c JOIN retrieval_publication p USING (version_id,generation_id)
+JOIN retrieval_generation g ON g.id=p.generation_id AND g.acquisition_id=c.acquisition_id
+JOIN retrieval_generation_member m ON m.generation_id=g.id JOIN retrieval_extraction e ON e.id=m.extraction_id
+LEFT JOIN units u ON u.extraction_id=e.id LEFT JOIN chunks k ON k.extraction_id=e.id
+WHERE c.package='apache-airflow'
+GROUP BY c.version,c.version_id,c.acquisition_id,c.generation_id,g.status,
+         p.published_at,g.first_published_at,g.manifest_digest
+ORDER BY string_to_array(c.version,'.')::int[];
+
+SELECT count(*) AS missing FROM retrieval_generation_coverage c JOIN retrieval_publication p USING(generation_id)
+WHERE NOT c.included;
+SELECT count(*) AS active_pointers FROM retrieval_publication;
+SELECT version,acquisition_id,generation_id FROM retrieval_current_publication
+WHERE package='apache-airflow' ORDER BY string_to_array(version,'.')::int[];
+```
+
+Snapshot selection is live. PostgreSQL full-text search and ranking
+remain separate implementation steps.
