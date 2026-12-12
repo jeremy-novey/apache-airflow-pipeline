@@ -276,7 +276,7 @@ class ResourceSynchronizer:
         logger.info("Targeted comment backfill completed: %s", result)
 
         return result
-    
+
     def sync_resource(
         self,
         repository_id,

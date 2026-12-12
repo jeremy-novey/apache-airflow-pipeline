@@ -326,5 +326,3 @@ def test_targeted_comment_full_terminal_page_accepted(client):
     ]
 
     assert client.session.get.call_count == 1
-
-

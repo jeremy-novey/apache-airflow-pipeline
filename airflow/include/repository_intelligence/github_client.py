@@ -108,7 +108,7 @@ class GitHubClient:
             strict=True,
             allow_full_terminal=True,
         )
-        
+
     def iter_comment_pages(self, since):
         """Stream comments using overlapping ascending timestamp segments."""
         if since.tzinfo is None or since.utcoffset() is None:
