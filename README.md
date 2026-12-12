@@ -125,14 +125,23 @@ cd apache-airflow-pipeline/airflow
 
 ### Configure the environment
 
-Create an `.env` file in the Airflow project directory:
+For a new environment, copy `.env.example` to `.env` in the Airflow
+project directory. Keep both settings private. Replace the placeholders
+with a unique password for the `spaceweather` role and the same password
+percent-encoded for the connection URI.
 
 ```dotenv
-POSTGRES_PASSWORD=localdevpassword
-AIRFLOW_CONN_SPACE_WEATHER_DB=postgresql://spaceweather:localdevpassword@space-weather-db:5432/spaceweather
+POSTGRES_PASSWORD=<unique-space-weather-password>
+AIRFLOW_CONN_SPACE_WEATHER_DB=postgresql://spaceweather:<url-encoded-space-weather-password>@space-weather-db:5432/spaceweather
 ```
 
-These example credentials are intended for local development only.
+Never commit `.env`. For a populated PostgreSQL volume, changing
+`POSTGRES_PASSWORD` alone leaves the role password unchanged. Coordinate
+the database password change with updates to both settings.
+
+The optional host script `scripts/generate_visualizations.py` connects
+through `127.0.0.1:5433`. Provide the raw `POSTGRES_PASSWORD` in its
+process environment. The script does not load the Airflow `.env` file.
 
 ### Start Airflow
 

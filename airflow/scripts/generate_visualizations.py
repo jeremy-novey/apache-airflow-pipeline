@@ -1,9 +1,14 @@
+import os
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 import pandas as pd
 import psycopg
+
+password = os.environ.get("POSTGRES_PASSWORD")
+if not password:
+    raise SystemExit("Set POSTGRES_PASSWORD in the host environment before generating charts.")
 
 OUTPUT_DIR = Path(__file__).resolve().parents[2] / "docs" / "images"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -14,7 +19,7 @@ with psycopg.connect(
     port=5433,
     dbname="spaceweather",
     user="spaceweather",
-    password="localdevpassword",
+    password=password,
 ) as conn:
     with conn.cursor() as cursor:
         cursor.execute("""
