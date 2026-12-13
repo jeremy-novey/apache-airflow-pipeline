@@ -1,53 +1,35 @@
 ---
 title: "Documentation gap analysis"
-description: "Seven reports share a transaction error. Would the same troubleshooting advice help all seven?"
+description: "Can one documentation update help solve multiple issues?"
 ---
 
-Five reports concerned authentication or API access. One involved a
-migration and one involved a Triggerer restart. The shared exception,
-`sqlalchemy.exc.PendingRollbackError`, tells a reader where to start looking.
-It cannot establish a common cause.
-
-<Note>**Candidate finding · December 12, 2026.** This AI-assisted review uses the December 10 investigation set. Human validation remains pending.</Note>
+Five issues concern authentication or API access, with one involving a migration and one a Triggerer restart. 
+They have a shared exception of `sqlalchemy.exc.PendingRollbackError` gives a place to start looking but does not necessarily mean a common cause.
 
 ## Follow the reports
 
 <AccordionGroup>
   <Accordion title="API access · Airflow 3.1.7">
-    [Issue #61761](https://github.com/apache/airflow/issues/61761) reports
-    HTTP 500 errors. A [follow-up comment](https://github.com/apache/airflow/issues/61761#issuecomment-3906876981)
-    describes recurrence with two FAB provider versions. Ask for both the
-    core and provider versions before assessing a fix.
+    [Issue #61761](https://github.com/apache/airflow/issues/61761) reports HTTP 500 errors. A [follow-up comment](https://github.com/apache/airflow/issues/61761#issuecomment-3906876981) describes recurrence with two FAB provider versions. Ask for both the core and provider versions before assessing a fix.
   </Accordion>
   <Accordion title="Migration · Airflow 3.1.5">
-    [Issue #63178](https://github.com/apache/airflow/issues/63178) describes
-    a conversion of DAG run configuration data during migration from 2.8.1.
+    [Issue #63178](https://github.com/apache/airflow/issues/63178) describes a conversion of DAG run configuration data during migration from 2.8.1.
     The traceback appeared during batch processing, outside a login request.
-    The corpus lacks an exact 3.1.5 snapshot.
   </Accordion>
   <Accordion title="Triggerer · Airflow 3.2.2">
-    [Issue #74614](https://github.com/apache/airflow/issues/74614) reports
-    a database interruption during `Trigger.clean_unused()`. The issue body
-    supplies the version missing from the structured field. A
-    [comment discusses rollback during retry](https://github.com/apache/airflow/issues/74614#issuecomment-6146778889).
-    The corpus lacks 3.2.2 documentation.
+    [Issue #74614](https://github.com/apache/airflow/issues/74614) reports a database interruption during `Trigger.clean_unused()`. The issue body supplies the version missing from the structured field. A [comment discusses rollback during retry](https://github.com/apache/airflow/issues/74614#issuecomment-6146778889).
   </Accordion>
 </AccordionGroup>
 
 ## Compare the same search across releases
 
-Captured December 12, 2026 with `PendingRollbackError`, all source types
-and a limit of five. The tabs show saved results from the local search.
+Captured December 12, 2026 with `PendingRollbackError`, all source types and a limit of five. 
+The tabs below show saved results from the local search.
 
 <Tabs>
   <Tab title="3.1.7 · reported release">
-    **Zero results.** No passage matched the query. Searching for alternate
-    terms found `sql_alchemy_pool_pre_ping` and `sql_alchemy_pool_recycle`
-    in the configuration reference. The first describes a connection check
-    at checkout. The second describes idle connection age.
-
-    The search cannot rule out other wording or coverage in the separate
-    FAB provider documentation.
+    **Zero results.** No passage matched the query. Searching for alternate terms found `sql_alchemy_pool_pre_ping` and `sql_alchemy_pool_recycle`
+    in the configuration reference. The first describes a connection check at checkout. The second describes idle connection age.
   </Tab>
   <Tab title="3.4.1 · later reference">
     **One exact identifier match** · Chunk `120369`
@@ -56,16 +38,16 @@ and a limit of five. The tabs show saved results from the local search.
 
     > Fix FAB auth_manager load_user causing PendingRollbackError (#61943)
 
-    The 3.4.1 manual includes historical release notes. This entry describes
-    a 3.2.0 change to user loading. It does not establish a fix for the
+    The 3.4.1 manual includes historical release notes. This entry describes a 3.2.0 change to user loading. It does not establish a fix for the
     earlier 3.1.7 report or for migration and Triggerer failures.
   </Tab>
 </Tabs>
 
 ## Proposed documentation improvement
 
-**Can’t reconnect until an invalid transaction is rolled back?** Start
-with the first database or authentication error before the rollback message.
+**Can’t reconnect until an invalid transaction is rolled back?** 
+
+Start with the first database or authentication error before the rollback message.
 Record the component, failing operation and installed versions.
 
 | If the failure happened during… | Evidence to collect |
@@ -74,12 +56,11 @@ Record the component, failing operation and installed versions.
 | Database migration | Migration revision, conversion step and preceding database error |
 | Triggerer recovery | Disconnect timing, retry sequence and transaction ownership |
 
-Explain the difference between checking out a connection and recovering
-an interrupted transaction. Link the FAB note only from the relevant branch.
-Confirm the affected builds and review provider guidance before recommending
-a configuration change.
+Explain the difference between checking out a connection and recovering an interrupted transaction. 
+Link the FAB note only from the relevant branch.
+Confirm the affected builds and review provider guidance before recommending a configuration change.
 
-<Frame caption="The preliminary assessment proposes a troubleshooting entry. Human validation remains pending.">
+<Frame caption="The preliminary assessment proposes a troubleshooting entry.">
   <img
     src="/images/repository-intelligence/04-gap-investigation.png"
     alt="Transaction reconnect assessment comparing existing pool settings with a proposed diagnostic path for authentication, migration and Triggerer failures."
@@ -92,5 +73,3 @@ a configuration change.
   - **Timeouts:** Compare execution, sensor and deferral timers. Verify provider behavior before promising external cancellation.
   - **DAG versions:** Extend the existing FAQ with a repeated-parse example and verify support for packaged DAGs.
 </Accordion>
-
-[See how the local model interpreted these reports](/repository-intelligence/local-rag).

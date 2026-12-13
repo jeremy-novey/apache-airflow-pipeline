@@ -60,13 +60,13 @@
           {
             "group": "Overview",
             "pages": [
-              "repository-intelligence/overview",
-              "repository-intelligence/dashboard"
+              "repository-intelligence/overview"
             ]
           },
           {
             "group": "Findings",
             "pages": [
+              "repository-intelligence/dashboard",
               "repository-intelligence/repository-health",
               "repository-intelligence/recurring-problems",
               "repository-intelligence/documentation-gaps"
@@ -78,12 +78,6 @@
               "repository-intelligence/architecture",
               "repository-intelligence/documentation-retrieval",
               "repository-intelligence/local-rag"
-            ]
-          },
-          {
-            "group": "Reproduce",
-            "pages": [
-              "repository-intelligence/run-locally"
             ]
           }
         ]
