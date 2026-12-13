@@ -69,6 +69,7 @@
               "repository-intelligence/dashboard",
               "repository-intelligence/repository-health",
               "repository-intelligence/recurring-problems",
+              "repository-intelligence/documentation-search",
               "repository-intelligence/documentation-gaps"
             ]
           },

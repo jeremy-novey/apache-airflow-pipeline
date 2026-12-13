@@ -14,6 +14,44 @@ A dashboard runs locally to learn more about the issues and includes an AI chatb
   />
 </Frame>
 
+## Incorporate Airflow into the pipeline
+
+The Repository Intelligence Pipeline uses Apache Airflow to analyze the development and documentation of Apache Airflow in GitHub.
+
+Airflow orchestrates the data collection, processing, and storage. 
+Other components perform the analysis, search, and AI-assisted evaluation.
+
+```mermaid
+flowchart TD
+    A[Airflow GitHub Issues, PRs]
+    B[Airflow GitHub documentation]
+    C[Apache Airflow DAGs]
+    D[(PostgreSQL)]
+    E[SQL analytics]
+    F[Documentation search]
+    G[Local LLM / RAG]
+    H[Streamlit dashboard]
+
+    A --> C
+    B --> C
+    C --> D
+    D --> E
+    D --> F
+    E --> H
+    E --> G
+    F --> G
+    F --> H
+    G --> H
+```
+## How the pipeline works
+
+1. **Collect repository data.** Airflow DAGs retrieve issues, pull requests, and comments through the GitHub API. Hourly incremental synchronization keeps it current.
+2. **Collect documentation.** Separate DAGs retrieve published documentation and API specifications for eight selected Airflow releases.
+3. **Store and organize data.** PostgreSQL maintains repository records and versioned documentation.
+4. **Identify recurring problems.** SQL queries extract exceptions, detect repeated error signatures, and group issues describing similar symptoms.
+5. **Investigate documentation coverage.** Relevant documentation is retrieved using full-text search and exact identifier matching, with filtering by Airflow release.
+6. **Evaluate potential gaps.** A local language model compares selected GitHub discussions with retrieved documentation to identify opportunities for improvement.
+7. **Present findings.** Streamlit provides an interface for exploring repository health, recurring problems, documentation search, and gap assessments.
 
 ## Project scope
 

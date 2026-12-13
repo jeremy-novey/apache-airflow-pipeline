@@ -1,0 +1,50 @@
+---
+title: Documentation Search
+description: Search locally stored Apache Airflow documentation across multiple releases.
+---
+
+The Repository Intelligence Pipeline includes a local search engine for Apache Airflow documentation. Users can search 62,178 passages across eight Airflow releases without relying on external search engines or AI-generated responses.
+
+The 62,178 passages are individually searchable segments of content extracted from Apache Airflow documentation and OpenAPI specifications across eight selected releases.
+
+Rather than indexing each documentation page as a single large block of text, the pipeline divides content into smaller units, such as:
+- Sections of conceptual documentation
+- Configuration setting descriptions
+- Python API reference entries
+- REST API operation descriptions
+- Release note entries
+- Troubleshooting guidance
+
+This allows the search engine to return specific, relevant content rather than entire documentation pages.
+
+![Documentation search dashboard](/images/repository-intelligence/03-documentation-search.png)
+
+## Search methods
+
+The search engine uses PostgreSQL full-text search and exact identifier matching. Searchable content includes:
+
+- Documentation text and troubleshooting guidance
+- Configuration settings
+- Environment variables
+- Python classes and methods
+- REST API endpoints and operation IDs
+
+## Version-specific search
+
+Search can filter results by Airflow release, making it possible to investigate reported problems using documentation relevant to the affected version.
+
+This is useful when configuration settings or API endpoints change between releases.
+
+## Integration with documentation gap analysis
+
+The search engine also provides the retrieval component of the local RAG implementation. Relevant documentation passages can be supplied to a language model alongside GitHub issues and comments to evaluate how well existing documentation addresses reported problems.
+
+## Limitations
+
+There is room for improvement here. Getting a working demonstration ready was prioritized over adding in every possible feature. 
+
+* The current implementation uses lexical search rather than semantic search. It does not require embeddings, a vector database, or a language model.
+
+* The searchable corpus includes the official Apache Airflow documentation, but Astronomer's Airflow guides and other related information are not currently included.
+
+* The search is only for the documentation. Future versions could include the repository issues and compare directly with the documentation. 
